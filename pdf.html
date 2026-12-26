@@ -703,7 +703,6 @@
 
     let activeRenderToken = 0;
     let isLoading = false;
-    let pageSyncRafId = null;
 
     // Tap detection state for toggling top/bottom bars
     let tapStartX = 0;
@@ -826,11 +825,28 @@
 
     function openFilePicker() {
       awaitingReplacementFile = false;
+      try {
+        fileInput.value = "";
+      } catch (_) {}
+      if (typeof fileInput.showPicker === "function") {
+        try {
+          fileInput.showPicker();
+          return;
+        } catch (_) {}
+      }
       fileInput.click();
     }
 
-    openBtn.addEventListener("click", openFilePicker);
-    emptyOpenBtn.addEventListener("click", openFilePicker);
+    openBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openFilePicker();
+    });
+    emptyOpenBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openFilePicker();
+    });
 
     fileInput.addEventListener("change", async (e) => {
       awaitingReplacementFile = false;
@@ -1017,50 +1033,64 @@
       }
       const vpRect = viewport.getBoundingClientRect();
       const centerX = vpRect.left + vpRect.width * 0.5;
-      const centerY = vpRect.top + vpRect.height * 0.45;
+      const centerY = vpRect.top + vpRect.height * 0.5;
       let bestIdx = 0;
-      let bestDist = Infinity;
+      let bestScore = Infinity;
 
       for (let i = 0; i < pageWrappers.length; i++) {
         const r = pageWrappers[i].getBoundingClientRect();
-        const d = isVerticalScroll
-          ? Math.abs((r.top + r.bottom) * 0.5 - centerY)
-          : Math.abs((r.left + r.right) * 0.5 - centerX);
-        if (d < bestDist) {
-          bestDist = d;
+        if (r.width <= 0 || r.height <= 0) continue;
+
+        const pageCenterX = r.left + r.width * 0.5;
+        const pageCenterY = r.top + r.height * 0.5;
+
+        // Weight primary scroll axis heavily while breaking ties with the cross axis
+        const primaryDist = isVerticalScroll
+          ? Math.abs(pageCenterY - centerY)
+          : Math.abs(pageCenterX - centerX);
+        const crossDist = isVerticalScroll
+          ? Math.abs(pageCenterX - centerX) * 0.05
+          : Math.abs(pageCenterY - centerY) * 0.05;
+
+        const score = primaryDist + crossDist;
+        if (score < bestScore) {
+          bestScore = score;
           bestIdx = i;
         }
       }
-      currentPage = bestIdx + 1;
+
+      const nextPage = Math.max(1, Math.min(totalPages, bestIdx + 1));
+      currentPage = nextPage;
       syncPageIndicatorDisplay(false);
     }
 
-    function schedulePageSync() {
-      if (pageSyncRafId !== null) return;
-      pageSyncRafId = requestAnimationFrame(() => {
-        pageSyncRafId = null;
-        updateCurrentPage();
-      });
-    }
+    viewport.addEventListener("scroll", () => {
+      updateCurrentPage();
+    }, { passive: true });
 
-    viewport.addEventListener("scroll", schedulePageSync, { passive: true });
     setInterval(() => {
-      if (pdfDoc && totalPages > 0) {
+      if (pdfDoc && totalPages > 0 && !isLoading) {
         updateCurrentPage();
         syncPageIndicatorDisplay(false);
       }
-    }, 150);
-      const pageCenterX = r.left + r.width * 0.5;
-      const vpCenterX = vpRect.left + vpRect.width * 0.5;
+    }, 250);
+
+    function centerPageInViewport(idx, smooth = false) {
+      const wrapper = pageWrappers[idx];
+      if (!wrapper) return;
+      const vpRect = viewport.getBoundingClientRect();
+      const r = wrapper.getBoundingClientRect();
+
+      const targetLeft = viewport.scrollLeft + (r.left - vpRect.left) - (vpRect.width - r.width) * 0.5;
+      const targetTop = viewport.scrollTop + (r.top - vpRect.top) - (vpRect.height - r.height) * 0.5;
+
       const maxLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-      const nextLeft = Math.max(0, Math.min(maxLeft, viewport.scrollLeft + (pageCenterX - vpCenterX)));
-
-      const pageCenterY = r.top + r.height * 0.5;
-      const vpCenterY = vpRect.top + vpRect.height * 0.5;
       const maxTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-      const nextTop = Math.max(0, Math.min(maxTop, viewport.scrollTop + (pageCenterY - vpCenterY)));
 
-      viewport.scrollTo({ top: nextTop, left: nextLeft, behavior });
+      const nextLeft = Math.max(0, Math.min(maxLeft, targetLeft));
+      const nextTop = Math.max(0, Math.min(maxTop, targetTop));
+
+      viewport.scrollTo({ top: nextTop, left: nextLeft, behavior: smooth ? "smooth" : "auto" });
     }
 
     function jumpToPage(pageNum, smooth = true) {
@@ -1168,7 +1198,9 @@
 
       viewport.scrollLeft = Math.max(0, Math.min(maxLeft, viewport.scrollLeft + deltaX));
       viewport.scrollTop = Math.max(0, Math.min(maxTop, viewport.scrollTop + deltaY));
-    function finalizeZoomRender() {
+    }
+
+    async function finalizeZoomRender() {
       if (isPinchRendering) {
         pendingFinalRender = true;
         return;
