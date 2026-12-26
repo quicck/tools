@@ -106,6 +106,13 @@
       padding: 0 14px;
       z-index: 100;
       gap: 10px;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    .top-bar.bars-hidden {
+      opacity: 0;
+      transform: translateY(-20px);
+      pointer-events: none;
     }
 
     .title-group {
@@ -292,10 +299,17 @@
       padding: 0 10px;
       gap: 8px;
       z-index: 100;
+      transition: opacity 0.22s ease, transform 0.22s ease;
     }
 
     .bottom-bar.hidden {
       display: none;
+    }
+
+    .bottom-bar.bars-hidden {
+      opacity: 0;
+      transform: translate(-50%, 20px);
+      pointer-events: none;
     }
 
     .zoom-readout {
@@ -414,7 +428,7 @@
   </svg>
 
   <!-- Top Bar -->
-  <header class="top-bar liquid-glass">
+  <header class="top-bar liquid-glass" id="top-bar">
     <div class="title-group">
       <span class="app-title" id="doc-title">PDF Reader</span>
       <button class="page-badge" id="page-indicator" type="button" title="ページジャンプ"><span class="page-num-slot" id="page-current">0</span><span class="page-sep-slot">/</span><span class="page-total-slot" id="page-total">0</span></button>
@@ -654,6 +668,7 @@
     const openBtn = document.getElementById("open-btn");
     const emptyOpenBtn = document.getElementById("empty-open-btn");
     const emptyState = document.getElementById("empty-state");
+    const topBar = document.getElementById("top-bar");
     const bottomBar = document.getElementById("bottom-bar");
     const docTitle = document.getElementById("doc-title");
     const pageIndicator = document.getElementById("page-indicator");
@@ -677,6 +692,7 @@
     let currentPage = 1;
     let currentScale = 1.0;
     let isVerticalScroll = true;
+    let barsVisible = true;
     let awaitingReplacementFile = false;
     const MIN_SCALE = 0.6;
     const MAX_SCALE = 4.0;
@@ -687,6 +703,26 @@
 
     let activeRenderToken = 0;
     let isLoading = false;
+
+    // Tap detection state for toggling top/bottom bars
+    let tapStartX = 0;
+    let tapStartY = 0;
+    let tapMoved = false;
+    let tapMultiTouch = false;
+
+    function setBarsVisible(visible) {
+      barsVisible = visible;
+      topBar.classList.toggle("bars-hidden", !barsVisible);
+      bottomBar.classList.toggle("bars-hidden", !barsVisible);
+      if (barsVisible && window.refreshAllLiquidGlass) {
+        requestAnimationFrame(window.refreshAllLiquidGlass);
+      }
+    }
+
+    function toggleBarsVisibility() {
+      if (!pdfDoc || totalPages === 0 || isLoading) return;
+      setBarsVisible(!barsVisible);
+    }
 
     // Pinch state
     let isPinching = false;
@@ -749,6 +785,7 @@
       zoomReadout.textContent = "100%";
       viewport.scrollLeft = 0;
       viewport.scrollTop = 0;
+      setBarsVisible(true);
       bottomBar.classList.add("hidden");
       emptyState.classList.remove("hidden");
       hideLoading();
@@ -898,6 +935,7 @@
         }
 
         emptyState.classList.add("hidden");
+        setBarsVisible(true);
         bottomBar.classList.remove("hidden");
         if (window.refreshAllLiquidGlass) {
           requestAnimationFrame(window.refreshAllLiquidGlass);
@@ -1156,6 +1194,14 @@
     // Two-finger pinch zoom handlers (works in both vertical and horizontal mode)
     viewport.addEventListener("touchstart", (e) => {
       if (isLoading || pageWrappers.length === 0) return;
+      if (e.touches.length > 1) {
+        tapMultiTouch = true;
+      } else if (e.touches.length === 1) {
+        tapMultiTouch = false;
+        tapMoved = false;
+        tapStartX = e.touches[0].clientX;
+        tapStartY = e.touches[0].clientY;
+      }
       if (e.touches.length === 2) {
         isPinching = true;
         isZoomingOrFinalizing = true;
@@ -1171,7 +1217,15 @@
 
     viewport.addEventListener("touchmove", (e) => {
       if (isLoading || pageWrappers.length === 0) return;
+      if (e.touches.length === 1 && !tapMultiTouch && !isPinching) {
+        const dx = Math.abs(e.touches[0].clientX - tapStartX);
+        const dy = Math.abs(e.touches[0].clientY - tapStartY);
+        if (dx > 8 || dy > 8) {
+          tapMoved = true;
+        }
+      }
       if (e.touches.length === 2) {
+        tapMultiTouch = true;
         e.preventDefault();
         if (!isPinching) {
           isPinching = true;
@@ -1202,6 +1256,13 @@
     }, { passive: false });
 
     function handleTouchEnd(e) {
+      if (e.touches.length === 0) {
+        if (!isPinching && !tapMultiTouch && !tapMoved) {
+          toggleBarsVisibility();
+        }
+        tapMultiTouch = false;
+        tapMoved = false;
+      }
       if (!isPinching) return;
       if (e.touches.length < 2) {
         isPinching = false;
@@ -1211,7 +1272,31 @@
     }
 
     viewport.addEventListener("touchend", handleTouchEnd, { passive: true });
-    viewport.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+    viewport.addEventListener("touchcancel", () => {
+      tapMultiTouch = false;
+      tapMoved = false;
+      if (isPinching) {
+        isPinching = false;
+        clampScroll();
+        finalizeZoomRender();
+      }
+    }, { passive: true });
+
+    // Mouse click support for desktop (ignore drags)
+    let mouseDownX = 0;
+    let mouseDownY = 0;
+    viewport.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      mouseDownX = e.clientX;
+      mouseDownY = e.clientY;
+    });
+    viewport.addEventListener("click", (e) => {
+      if (e.detail === 0) return; // keyboard/synthetic click
+      const dist = Math.hypot(e.clientX - mouseDownX, e.clientY - mouseDownY);
+      if (dist <= 6) {
+        toggleBarsVisibility();
+      }
+    });
 
     // Button zoom controls
     function zoomByButton(nextScale) {
