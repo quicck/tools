@@ -1,12 +1,29 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>PDF Reader</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
+    :root {
+      --bg-color: #f2f2f7;
+      --text-color: #1c1c1e;
+      --glass-tint: rgba(255, 255, 255, 0.42);
+      --glass-border: rgba(255, 255, 255, 0.65);
+      --accent: #007aff;
+      --shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-color: #121214;
+        --text-color: #f2f2f7;
+        --glass-tint: rgba(36, 36, 40, 0.48);
+        --glass-border: rgba(255, 255, 255, 0.18);
+        --shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+      }
+    }
+
     * {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
@@ -18,920 +35,990 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background-color: #18181b;
-      color: #fafafa;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      touch-action: pan-x pan-y;
+      background: var(--bg-color);
+      color: var(--text-color);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Hiragino Sans", sans-serif;
+      overscroll-behavior: none;
     }
 
-    /* Liquid Glass Core Styles */
+    /* Liquid Glass Container */
     .liquid-glass {
       position: relative;
+      background: var(--glass-tint);
+      backdrop-filter: blur(2px) saturate(160%);
+      -webkit-backdrop-filter: blur(2px) saturate(160%);
+      border: 1px solid var(--glass-border);
+      box-shadow:
+        var(--shadow),
+        inset 0 1px 1px rgba(255, 255, 255, 0.55),
+        inset 0 -1px 1px rgba(255, 255, 255, 0.18);
       overflow: hidden;
     }
-    .liquid-glass.button {
-      transition: transform 0.25s ease-out, box-shadow 0.25s ease-out;
-      transform: scale(1) rotate(0deg);
-      transform-origin: top center;
+
+    .liquid-glass::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.34) 0%,
+        rgba(255, 255, 255, 0.06) 45%,
+        rgba(255, 255, 255, 0.0) 65%,
+        rgba(255, 255, 255, 0.16) 100%
+      );
+      z-index: 0;
+    }
+
+    .liquid-glass > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* SVG Filter container (hidden) */
+    #liquid-svg-filters {
+      position: fixed;
+      width: 0;
+      height: 0;
+      pointer-events: none;
+    }
+
+    /* Header Bar */
+    .top-bar {
+      position: fixed;
+      top: calc(12px + env(safe-area-inset-top));
+      left: 16px;
+      right: 16px;
+      height: 54px;
+      border-radius: 27px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      z-index: 100;
+      gap: 10px;
+    }
+
+    .title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .app-title {
+      font-size: 15px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .page-badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(128, 128, 128, 0.16);
+      white-space: nowrap;
+      border: none;
+      color: var(--text-color);
       cursor: pointer;
     }
-    .liquid-glass.button:hover {
-      transform: scale(1.04) rotate(-0.5deg);
-    }
-    .liquid-glass.button:active {
-      transform: scale(0.97);
-    }
-    .glass-box.glass-black {
-      background: #09090b40;
-      box-shadow: inset 0 0 4px 0px #fafafa80;
-    }
-    .glass-box.glass-white {
-      background: #fafafa80;
-      box-shadow: inset 0 0 4px 0px #fafafa80;
-    }
-    .glass-box.glass-transparent {
-      background: #09090b00;
-      box-shadow: inset 0 0 4px 0px #fafafa80;
-    }
-    .lg-overlay-bg {
-      position: absolute;
-      inset: 0;
-      z-index: 0;
-      pointer-events: none;
-    }
-    .lg-filter-layer {
-      position: absolute;
-      inset: 0;
-      z-index: 10;
-      pointer-events: none;
-    }
-    .lg-content {
-      position: relative;
-      z-index: 20;
-      display: flex;
-      width: 100%;
-      height: 100%;
-      align-items: center;
-      justify-content: center;
+
+    .page-badge:active {
+      transform: scale(0.95);
     }
 
-    /* PDF Viewport */
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      appearance: none;
+      border: none;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--text-color);
+      background: rgba(128, 128, 128, 0.18);
+      transition: transform 0.15s ease, opacity 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn:active {
+      transform: scale(0.95);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    #file-input {
+      display: none;
+    }
+
+    /* Main Scroll Viewport */
     #pdf-viewport {
-      width: 100%;
-      height: 100%;
+      position: fixed;
+      inset: 0;
       overflow: auto;
-      overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
       touch-action: pan-x pan-y;
-      background-color: #18181b;
+      background: var(--bg-color);
     }
 
+    /* Pages container: align-items: flex-start & width: max-content prevents left-edge lock */
     #pdf-pages {
       display: flex;
       flex-direction: column;
       align-items: flex-start;
-      gap: 24px;
-      padding: 96px 16px 120px;
-      min-width: 100%;
-      min-height: 100%;
       width: max-content;
+      min-width: 100%;
+      padding: calc(82px + env(safe-area-inset-top)) 16px calc(92px + env(safe-area-inset-bottom)) 16px;
+      gap: 16px;
+      box-sizing: border-box;
     }
 
     #pdf-pages.horizontal {
-      flex-direction: row-reverse;
+      flex-direction: row;
       align-items: flex-start;
-      padding: 96px 24px 120px;
-      width: max-content;
+      min-height: 100%;
+      height: max-content;
     }
 
-    .pdf-page-wrapper {
-      background: #ffffff;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-      border-radius: 4px;
+    .page-wrapper {
+      position: relative;
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
       overflow: hidden;
       flex-shrink: 0;
-      position: relative;
+      transform-origin: 0 0;
     }
 
-    .pdf-page-wrapper canvas {
+    .page-wrapper canvas {
       display: block;
+      width: 100%;
+      height: 100%;
     }
 
-    /* HUD transition */
-    .hud-element {
-      transition: opacity 0.25s ease, transform 0.25s ease;
+    /* Empty State */
+    .empty-state {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      gap: 14px;
+      pointer-events: auto;
     }
-    .hud-hidden-top {
-      opacity: 0;
-      transform: translateY(-20px);
-      pointer-events: none;
+
+    .empty-state.hidden {
+      display: none;
     }
-    .hud-hidden-bottom {
-      opacity: 0;
-      transform: translate(-50%, 20px);
-      pointer-events: none;
+
+    .empty-card {
+      padding: 28px 24px;
+      border-radius: 24px;
+      max-width: 320px;
+      width: 100%;
+    }
+
+    .empty-card h2 {
+      margin: 0 0 8px 0;
+      font-size: 18px;
+    }
+
+    .empty-card p {
+      margin: 0 0 18px 0;
+      font-size: 13px;
+      opacity: 0.78;
+      line-height: 1.5;
+    }
+
+    /* Bottom Floating Bar */
+    .bottom-bar {
+      position: fixed;
+      bottom: calc(14px + env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      height: 46px;
+      border-radius: 23px;
+      display: flex;
+      align-items: center;
+      padding: 0 10px;
+      gap: 8px;
+      z-index: 100;
+    }
+
+    .bottom-bar.hidden {
+      display: none;
+    }
+
+    .zoom-readout {
+      font-size: 12px;
+      font-weight: 600;
+      min-width: 44px;
+      text-align: center;
+    }
+
+    /* Loading Overlay (Blocks input during initial PDF load) */
+    #loading-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.22);
+      touch-action: none;
+    }
+
+    #loading-overlay.hidden {
+      display: none;
+    }
+
+    .loading-box {
+      padding: 22px 24px;
+      border-radius: 24px;
+      min-width: 220px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      text-align: center;
+    }
+
+    .spinner {
+      width: 28px;
+      height: 28px;
+      border: 3px solid rgba(128, 128, 128, 0.25);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    #loading-text {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    /* Page Jump Modal */
+    #jump-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 998;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.18);
+      padding: 20px;
+    }
+
+    #jump-modal.hidden {
+      display: none;
+    }
+
+    .jump-box {
+      padding: 20px;
+      border-radius: 24px;
+      width: 100%;
+      max-width: 260px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      text-align: center;
+    }
+
+    .jump-box h3 {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    #jump-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--glass-border);
+      background: rgba(255, 255, 255, 0.6);
+      color: var(--text-color);
+      font-size: 16px;
+      text-align: center;
+      outline: none;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      #jump-input {
+        background: rgba(0, 0, 0, 0.35);
+      }
+    }
+
+    .jump-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
     }
   </style>
 </head>
 <body>
+  <!-- Mild Liquid Glass SVG Distortion Parameters -->
+  <svg id="liquid-svg-filters" aria-hidden="true" data-depth="5" data-strength="22" data-cab="0.5">
+    <defs id="liquid-filter-defs"></defs>
+  </svg>
 
-  <!-- Main PDF Viewport -->
-  <div id="pdf-viewport">
-    <div id="pdf-pages">
-      <!-- Empty State -->
-      <div id="empty-state" class="flex flex-col items-center justify-center text-zinc-400 py-32 px-6 text-center select-none">
-        <svg class="w-16 h-16 mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
-        </svg>
-        <p class="text-lg font-medium text-zinc-200 mb-2">PDFが読み込まれていません</p>
-        <p class="text-sm text-zinc-400">右上の「PDFを読み込む」ボタンからファイルを選択してください</p>
-      </div>
+  <!-- Top Bar -->
+  <header class="top-bar liquid-glass">
+    <div class="title-group">
+      <span class="app-title" id="doc-title">Liquid Glass PDF</span>
+      <button class="page-badge" id="page-indicator" type="button" title="ページジャンプ"><span id="page-current">0</span> / <span id="page-total">0</span></button>
     </div>
-  </div>
-
-  <!-- Hidden File Input -->
-  <input type="file" id="file-input" accept="application/pdf" class="hidden" />
-
-  <!-- Top Floating Elements -->
-  <header id="hud-top" class="hud-element fixed top-4 left-4 right-4 z-40 flex items-center justify-between gap-3 pointer-events-none">
-    <!-- Title Pill -->
-    <div
-      class="liquid-glass rounded-[28px] max-w-[60vw] pointer-events-auto shadow-[0px_0px_1px_white]"
-      style="border-radius: 28px;"
-      data-depth="5"
-      data-strength="22"
-      data-blur="0"
-      data-cab="0.5"
-      data-color="black"
-    >
-      <div class="lg-overlay-bg" style="background: rgba(0, 0, 0, 0.25);"></div>
-      <div class="lg-filter-layer">
-        <div class="glass-box glass-black" data-lg-box></div>
-      </div>
-      <div class="lg-content px-5 py-2.5">
-        <span id="pdf-title" class="text-sm font-semibold text-zinc-50 truncate">Liquid Glass PDF Reader</span>
-      </div>
-    </div>
-
-    <!-- Load PDF Button -->
-    <div
-      id="btn-load-pdf"
-      class="liquid-glass button rounded-[28px] shrink-0 pointer-events-auto shadow-[0px_0px_1px_white]"
-      style="border-radius: 28px;"
-      data-depth="5"
-      data-strength="22"
-      data-blur="0"
-      data-cab="0.5"
-      data-color="black"
-      data-button="true"
-    >
-      <div class="lg-overlay-bg" style="background: rgba(255, 255, 255, 0.1);"></div>
-      <div class="lg-filter-layer">
-        <div class="glass-box glass-black" data-lg-box></div>
-      </div>
-      <div class="lg-content px-5 py-2.5 text-sm font-semibold text-zinc-50 whitespace-nowrap">
-        PDFを読み込む
-      </div>
+    <div class="controls">
+      <button class="btn btn-primary" id="open-btn" type="button">PDFを読み込む</button>
+      <input type="file" id="file-input" accept="application/pdf,.pdf" />
     </div>
   </header>
 
-  <!-- Bottom Floating Control Bar -->
-  <div id="hud-bottom" class="hud-element fixed bottom-5 left-1/2 -translate-x-1/2 z-40 max-w-[95vw]">
-    <div
-      class="liquid-glass rounded-[32px] shadow-[0px_0px_1px_white]"
-      style="border-radius: 32px;"
-      data-depth="5"
-      data-strength="22"
-      data-blur="0"
-      data-cab="0.5"
-      data-color="black"
-    >
-      <div class="lg-overlay-bg" style="background: rgba(0, 0, 0, 0.25);"></div>
-      <div class="lg-filter-layer">
-        <div class="glass-box glass-black" data-lg-box></div>
-      </div>
-      <div class="lg-content flex items-center gap-2 px-3 py-2 flex-nowrap whitespace-nowrap">
-        <!-- Page Indicator -->
-        <button
-          id="btn-page-jump"
-          class="px-3 py-1.5 rounded-full hover:bg-white/10 transition text-sm font-semibold text-zinc-50 whitespace-nowrap shrink-0"
-          title="タップしてページジャンプ"
-        >
-          <span id="page-current">0</span> / <span id="page-total">0</span>
-        </button>
+  <!-- PDF Scroll Viewport -->
+  <main id="pdf-viewport">
+    <div id="pdf-pages"></div>
+  </main>
 
-        <div class="w-px h-5 bg-white/20 shrink-0"></div>
-
-        <!-- Zoom Reset Button -->
-        <button
-          id="btn-reset-zoom"
-          class="px-3 py-1.5 rounded-full hover:bg-white/10 transition text-sm font-medium text-zinc-100 whitespace-nowrap shrink-0"
-          title="デフォルトの大きさ・位置に戻す"
-        >
-          <span id="zoom-label">100%</span> ↺
-        </button>
-
-        <div class="w-px h-5 bg-white/20 shrink-0"></div>
-
-        <!-- Layout Toggle -->
-        <button
-          id="btn-toggle-layout"
-          class="px-3 py-1.5 rounded-full hover:bg-white/10 transition text-sm font-medium text-zinc-100 whitespace-nowrap shrink-0"
-          title="縦スクロール／横スクロール（右に1枚目）切替"
-        >
-          縦スクロール
-        </button>
-      </div>
+  <!-- Empty State -->
+  <section class="empty-state" id="empty-state">
+    <div class="empty-card liquid-glass">
+      <h2>PDFを読み込む</h2>
+      <p>端末内のPDFファイルを選択して表示します。2本指のピンチ操作で指の中点を中心に滑らかに拡大縮小できます。</p>
+      <button class="btn btn-primary" id="empty-open-btn" type="button">ファイルを選択</button>
     </div>
-  </div>
+  </section>
+
+  <!-- Bottom Floating Controls -->
+  <footer class="bottom-bar liquid-glass hidden" id="bottom-bar">
+    <button class="btn" id="scroll-mode-btn" type="button">縦</button>
+    <button class="btn" id="zoom-out-btn" type="button">−</button>
+    <span class="zoom-readout" id="zoom-readout">100%</span>
+    <button class="btn" id="zoom-in-btn" type="button">＋</button>
+    <button class="btn" id="zoom-reset-btn" type="button">リセット</button>
+  </footer>
 
   <!-- Page Jump Modal -->
-  <div id="jump-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
-    <div
-      class="liquid-glass rounded-[28px] w-full max-w-xs shadow-[0px_0px_1px_white]"
-      style="border-radius: 28px;"
-      data-depth="5"
-      data-strength="22"
-      data-blur="0"
-      data-cab="0.5"
-      data-color="black"
-    >
-      <div class="lg-overlay-bg" style="background: rgba(0, 0, 0, 0.45);"></div>
-      <div class="lg-filter-layer">
-        <div class="glass-box glass-black" data-lg-box></div>
-      </div>
-      <div class="lg-content flex-col p-6 gap-4 text-center">
-        <h3 class="text-base font-semibold text-zinc-50">ページへジャンプ</h3>
-        <input
-          type="number"
-          id="jump-input"
-          min="1"
-          class="w-full px-4 py-2 rounded-xl bg-white/10 border border-white/20 text-white text-center text-lg focus:outline-none focus:border-white/50"
-          placeholder="ページ番号"
-        />
-        <div class="flex gap-3 w-full">
-          <button id="btn-jump-cancel" class="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-sm font-medium text-zinc-100 transition">
-            キャンセル
-          </button>
-          <button id="btn-jump-go" class="flex-1 py-2 rounded-xl bg-white/90 hover:bg-white text-sm font-semibold text-zinc-900 transition">
-            移動
-          </button>
-        </div>
+  <div id="jump-modal" class="hidden" role="dialog" aria-modal="true">
+    <div class="jump-box liquid-glass">
+      <h3>ページへジャンプ</h3>
+      <input type="number" id="jump-input" min="1" inputmode="numeric" placeholder="ページ番号" />
+      <div class="jump-actions">
+        <button class="btn" id="jump-cancel-btn" type="button">閉じる</button>
+        <button class="btn btn-primary" id="jump-go-btn" type="button">移動</button>
       </div>
     </div>
   </div>
 
-  <!-- Status Message Toast (No alert()) -->
-  <div id="status-toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2 rounded-full bg-zinc-900/90 border border-white/20 text-xs font-medium text-zinc-100 shadow-lg">
-    <span id="status-toast-text"></span>
+  <!-- Loading Overlay with Cancel -->
+  <div id="loading-overlay" class="hidden" role="dialog" aria-modal="true" aria-live="polite">
+    <div class="loading-box liquid-glass">
+      <div class="spinner"></div>
+      <div id="loading-text">読み込み中...</div>
+      <button class="btn" id="cancel-loading-btn" type="button">キャンセル</button>
+    </div>
   </div>
 
+  <!-- PDF.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script>
-    // =========================================================================
-    // 1. Liquid Glass Core Engine (SVG Displacement Filter + Chromatic Aberration)
-    // =========================================================================
-    const getDisplacementMap = ({ height, width, radius, depth }) =>
-      "data:image/svg+xml;utf8," +
-      encodeURIComponent(`<svg height="${height}" width="${width}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
-    <style>
-        .mix { mix-blend-mode: screen; }
-    </style>
-    <defs>
-        <linearGradient
-          id="Y"
-          x1="0"
-          x2="0"
-          y1="${Math.ceil((radius / height) * 15)}%"
-          y2="${Math.floor(100 - (radius / height) * 15)}%">
-            <stop offset="0%" stop-color="#0F0" />
-            <stop offset="100%" stop-color="#000" />
-        </linearGradient>
-        <linearGradient
-          id="X"
-          x1="${Math.ceil((radius / width) * 15)}%"
-          x2="${Math.floor(100 - (radius / width) * 15)}%"
-          y1="0"
-          y2="0">
-            <stop offset="0%" stop-color="#F00" />
-            <stop offset="100%" stop-color="#000" />
-        </linearGradient>
-    </defs>
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
-    <rect x="0" y="0" height="${height}" width="${width}" fill="#808080" />
-    <g filter="blur(2px)">
-      <rect x="0" y="0" height="${height}" width="${width}" fill="#000080" />
-      <rect
-          x="0"
-          y="0"
-          height="${height}"
-          width="${width}"
-          fill="url(#Y)"
-          class="mix"
-      />
-      <rect
-          x="0"
-          y="0"
-          height="${height}"
-          width="${width}"
-          fill="url(#X)"
-          class="mix"
-      />
-      <rect
-          x="${depth}"
-          y="${depth}"
-          height="${height - 2 * depth}"
-          width="${width - 2 * depth}"
-          fill="#808080"
-          rx="${radius}"
-          ry="${radius}"
-          filter="blur(${depth}px)"
-      />
-    </g>
-</svg>`);
+    // Liquid Glass SVG Refraction & Chromatic Aberration Generator
+    (function initLiquidGlass() {
+      const svgRoot = document.getElementById("liquid-svg-filters");
+      const defs = document.getElementById("liquid-filter-defs");
+      if (!svgRoot || !defs) return;
 
-    const getDisplacementFilter = ({
-      height,
-      width,
-      radius,
-      depth,
-      strength = 100,
-      chromaticAberration = 0,
-    }) =>
-      "data:image/svg+xml;utf8," +
-      encodeURIComponent(`<svg height="${height}" width="${width}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-        <filter id="displace" color-interpolation-filters="sRGB">
-            <feImage x="0" y="0" height="${height}" width="${width}" href="${getDisplacementMap({
-              height,
-              width,
-              radius,
-              depth,
-            })}" result="displacementMap" />
-            <feDisplacementMap
-                transform-origin="center"
-                in="SourceGraphic"
-                in2="displacementMap"
-                scale="${strength + chromaticAberration * 2}"
-                xChannelSelector="R"
-                yChannelSelector="G"
-            />
-            <feColorMatrix
-            type="matrix"
-            values="1 0 0 0 0
-                    0 0 0 0 0
-                    0 0 0 0 0
-                    0 0 0 1 0"
-            result="displacedR"
-                    />
-            <feDisplacementMap
-                in="SourceGraphic"
-                in2="displacementMap"
-                scale="${strength + chromaticAberration}"
-                xChannelSelector="R"
-                yChannelSelector="G"
-            />
-            <feColorMatrix
-            type="matrix"
-            values="0 0 0 0 0
-                    0 1 0 0 0
-                    0 0 0 0 0
-                    0 0 0 1 0"
-            result="displacedG"
-                    />
-            <feDisplacementMap
-                    in="SourceGraphic"
-                    in2="displacementMap"
-                    scale="${strength}"
-                    xChannelSelector="R"
-                    yChannelSelector="G"
-                />
-                <feColorMatrix
-                type="matrix"
-                values="0 0 0 0 0
-                        0 0 0 0 0
-                        0 0 1 0 0
-                        0 0 0 1 0"
-                result="displacedB"
-                        />
-              <feBlend in="displacedR" in2="displacedG" mode="screen"/>
-              <feBlend in2="displacedB" mode="screen"/>
-        </filter>
-    </defs>
-    <rect x="0" y="0" height="${height}" width="${width}" fill="#000" />
-    <g filter="url(#displace)">
-      <rect x="0" y="0" height="${height}" width="${width}" fill="#000" />
-    </g>
-</svg>`) + "#displace";
+      const depth = parseFloat(svgRoot.dataset.depth || "5");
+      const strength = parseFloat(svgRoot.dataset.strength || "22");
+      const cab = parseFloat(svgRoot.dataset.cab || "0.5");
 
-    const supportsBackdropFilterUrl = (() => {
-      try {
-        const testEl = document.createElement("div");
-        testEl.style.cssText = "backdrop-filter: url(#test)";
-        return (
-          testEl.style.backdropFilter === "url(#test)" ||
-          testEl.style.backdropFilter === 'url("#test")'
-        );
-      } catch (e) {
-        return false;
-      }
-    })();
+      function buildDisplacementDataUrl(width, height, radius, bezel) {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width));
+        canvas.height = Math.max(1, Math.round(height));
+        const ctx = canvas.getContext("2d");
+        const img = ctx.createImageData(canvas.width, canvas.height);
+        const data = img.data;
 
-    function redrawGlass(glass) {
-      const liquidGlass = glass.querySelector("[data-lg-box]");
-      const content = glass.querySelector(".lg-content");
-      if (!liquidGlass || !content) return;
+        const w = canvas.width;
+        const h = canvas.height;
+        const r = Math.min(radius, w * 0.5, h * 0.5);
+        const b = Math.max(1, bezel);
 
-      const rect = glass.getBoundingClientRect();
-      const width = Math.round(rect.width);
-      const height = Math.round(rect.height);
-      if (width <= 0 || height <= 0) return;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            // Signed distance inside rounded rect
+            const px = Math.abs(x - w * 0.5) - (w * 0.5 - r);
+            const py = Math.abs(y - h * 0.5) - (h * 0.5 - r);
+            const ox = Math.max(px, 0);
+            const oy = Math.max(py, 0);
+            const outside = Math.hypot(ox, oy);
+            const inside = Math.min(Math.max(px, py), 0);
+            const distFromEdge = -(outside + inside - r);
 
-      const blur = parseFloat(glass.dataset.blur || "0");
-      const chromaticAberration = parseFloat(glass.dataset.cab || "0");
-      const depth = parseFloat(glass.dataset.depth || "10");
-      const strength = parseFloat(glass.dataset.strength || "100");
-      const isButton = glass.dataset.button === "true";
-      const saturate = isButton ? 1.2 : 1.5;
-      const brightness = isButton ? 1.6 : 1.1;
-      const radius = parseFloat(
-        glass.style.borderRadius || getComputedStyle(glass).borderRadius || "0"
-      );
+            let dx = 0;
+            let dy = 0;
 
-      liquidGlass.style.height = `${height}px`;
-      liquidGlass.style.width = `${width}px`;
+            if (distFromEdge >= 0 && distFromEdge < b) {
+              const t = 1 - distFromEdge / b;
+              const bend = Math.sin(t * Math.PI * 0.5);
+              let nx = 0;
+              let ny = 0;
 
-      if (supportsBackdropFilterUrl && glass.dataset.noMorph !== "true") {
-        liquidGlass.style.backdropFilter = `blur(${blur / 2}px) url('${getDisplacementFilter({
-          height,
-          width,
-          radius,
-          depth,
-          strength,
-          chromaticAberration,
-        })}') blur(${blur}px) brightness(${brightness}) saturate(${saturate})`;
-      } else {
-        liquidGlass.style.webkitBackdropFilter = `blur(${Math.max(8, width / 10)}px) saturate(180%)`;
-        liquidGlass.style.backdropFilter = `blur(${Math.max(8, width / 10)}px) saturate(180%)`;
-      }
-    }
+              if (px > 0 && py > 0) {
+                const len = Math.hypot(ox, oy) || 1;
+                nx = (x >= w * 0.5 ? 1 : -1) * (ox / len);
+                ny = (y >= h * 0.5 ? 1 : -1) * (oy / len);
+              } else if (px > py) {
+                nx = x >= w * 0.5 ? 1 : -1;
+              } else {
+                ny = y >= h * 0.5 ? 1 : -1;
+              }
 
-    const observedGlass = new WeakSet();
-    const glassResizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.target.classList.contains("liquid-glass")) {
-          redrawGlass(entry.target);
+              dx = -nx * bend;
+              dy = -ny * bend;
+            }
+
+            const idx = (y * w + x) * 4;
+            data[idx] = Math.max(0, Math.min(255, Math.round(128 + dx * 127)));
+            data[idx + 1] = Math.max(0, Math.min(255, Math.round(128 + dy * 127)));
+            data[idx + 2] = 128;
+            data[idx + 3] = 255;
+          }
         }
+        ctx.putImageData(img, 0, 0);
+        return canvas.toDataURL("image/png");
       }
-    });
 
-    function initAllGlass() {
-      document.querySelectorAll(".liquid-glass").forEach((glass) => {
-        redrawGlass(glass);
-        if (!observedGlass.has(glass)) {
-          observedGlass.add(glass);
-          glassResizeObserver.observe(glass);
-        }
+      function applyGlassFilter(el, index) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) return;
+
+        const style = getComputedStyle(el);
+        const radius = parseFloat(style.borderTopLeftRadius) || Math.min(rect.width, rect.height) * 0.5;
+        const filterId = `liquid-glass-filter-${index}`;
+        const mapUrl = buildDisplacementDataUrl(rect.width, rect.height, radius, depth * 3.5);
+
+        const existing = document.getElementById(filterId);
+        if (existing) existing.remove();
+
+        const svgNS = "http://www.w3.org/2000/svg";
+        const filter = document.createElementNS(svgNS, "filter");
+        filter.setAttribute("id", filterId);
+        filter.setAttribute("x", "0%");
+        filter.setAttribute("y", "0%");
+        filter.setAttribute("width", "100%");
+        filter.setAttribute("height", "100%");
+        filter.setAttribute("color-interpolation-filters", "sRGB");
+
+        const feImage = document.createElementNS(svgNS, "feImage");
+        feImage.setAttribute("href", mapUrl);
+        feImage.setAttribute("result", "dispMap");
+        filter.appendChild(feImage);
+
+        const dispR = document.createElementNS(svgNS, "feDisplacementMap");
+        dispR.setAttribute("in", "SourceGraphic");
+        dispR.setAttribute("in2", "dispMap");
+        dispR.setAttribute("scale", String(strength + cab));
+        dispR.setAttribute("xChannelSelector", "R");
+        dispR.setAttribute("yChannelSelector", "G");
+        dispR.setAttribute("result", "dispR");
+        filter.appendChild(dispR);
+
+        const dispG = document.createElementNS(svgNS, "feDisplacementMap");
+        dispG.setAttribute("in", "SourceGraphic");
+        dispG.setAttribute("in2", "dispMap");
+        dispG.setAttribute("scale", String(strength));
+        dispG.setAttribute("xChannelSelector", "R");
+        dispG.setAttribute("yChannelSelector", "G");
+        dispG.setAttribute("result", "dispG");
+        filter.appendChild(dispG);
+
+        const dispB = document.createElementNS(svgNS, "feDisplacementMap");
+        dispB.setAttribute("in", "SourceGraphic");
+        dispB.setAttribute("in2", "dispMap");
+        dispB.setAttribute("scale", String(Math.max(0, strength - cab)));
+        dispB.setAttribute("xChannelSelector", "R");
+        dispB.setAttribute("yChannelSelector", "G");
+        dispB.setAttribute("result", "dispB");
+        filter.appendChild(dispB);
+
+        const redMat = document.createElementNS(svgNS, "feColorMatrix");
+        redMat.setAttribute("in", "dispR");
+        redMat.setAttribute("type", "matrix");
+        redMat.setAttribute("values", "1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0");
+        redMat.setAttribute("result", "red");
+        filter.appendChild(redMat);
+
+        const greenMat = document.createElementNS(svgNS, "feColorMatrix");
+        greenMat.setAttribute("in", "dispG");
+        greenMat.setAttribute("type", "matrix");
+        greenMat.setAttribute("values", "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0");
+        greenMat.setAttribute("result", "green");
+        filter.appendChild(greenMat);
+
+        const blueMat = document.createElementNS(svgNS, "feColorMatrix");
+        blueMat.setAttribute("in", "dispB");
+        blueMat.setAttribute("type", "matrix");
+        blueMat.setAttribute("values", "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0");
+        blueMat.setAttribute("result", "blue");
+        filter.appendChild(blueMat);
+
+        const blendRG = document.createElementNS(svgNS, "feBlend");
+        blendRG.setAttribute("in", "red");
+        blendRG.setAttribute("in2", "green");
+        blendRG.setAttribute("mode", "screen");
+        blendRG.setAttribute("result", "rg");
+        filter.appendChild(blendRG);
+
+        const blendRGB = document.createElementNS(svgNS, "feBlend");
+        blendRGB.setAttribute("in", "rg");
+        blendRGB.setAttribute("in2", "blue");
+        blendRGB.setAttribute("mode", "screen");
+        filter.appendChild(blendRGB);
+
+        defs.appendChild(filter);
+        el.style.backdropFilter = `url(#${filterId}) blur(2px) saturate(160%)`;
+        el.style.webkitBackdropFilter = `blur(16px) saturate(180%)`;
+      }
+
+      function refreshAllGlass() {
+        document.querySelectorAll(".liquid-glass").forEach((el, idx) => {
+          applyGlassFilter(el, idx);
+        });
+      }
+
+      window.addEventListener("load", refreshAllGlass);
+      window.addEventListener("resize", () => {
+        clearTimeout(window.__liquidResizeTimer);
+        window.__liquidResizeTimer = setTimeout(refreshAllGlass, 150);
       });
-    }
-
-    // =========================================================================
-    // 2. Prevent Browser Pinch Zoom (iOS Safari / Mobile Browsers)
-    // =========================================================================
-    document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
-    document.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
-    document.addEventListener("gestureend", (e) => e.preventDefault(), { passive: false });
-
-    // =========================================================================
-    // 3. PDF Reader Logic (PDF.js)
-    // =========================================================================
-    if (window.pdfjsLib) {
-      pdfjsLib.GlobalWorkerOptions.workerSrc =
-        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-    }
+      window.refreshAllLiquidGlass = refreshAllGlass;
+      requestAnimationFrame(refreshAllGlass);
+    })();
 
     const viewport = document.getElementById("pdf-viewport");
     const pagesContainer = document.getElementById("pdf-pages");
     const fileInput = document.getElementById("file-input");
-    const btnLoadPdf = document.getElementById("btn-load-pdf");
-    const pdfTitle = document.getElementById("pdf-title");
+    const openBtn = document.getElementById("open-btn");
+    const emptyOpenBtn = document.getElementById("empty-open-btn");
+    const emptyState = document.getElementById("empty-state");
+    const bottomBar = document.getElementById("bottom-bar");
+    const docTitle = document.getElementById("doc-title");
+    const pageIndicator = document.getElementById("page-indicator");
     const pageCurrentEl = document.getElementById("page-current");
     const pageTotalEl = document.getElementById("page-total");
-    const btnPageJump = document.getElementById("btn-page-jump");
-    const btnResetZoom = document.getElementById("btn-reset-zoom");
-    const zoomLabel = document.getElementById("zoom-label");
-    const btnToggleLayout = document.getElementById("btn-toggle-layout");
-    const hudTop = document.getElementById("hud-top");
-    const hudBottom = document.getElementById("hud-bottom");
+    const zoomReadout = document.getElementById("zoom-readout");
+    const scrollModeBtn = document.getElementById("scroll-mode-btn");
+    const zoomInBtn = document.getElementById("zoom-in-btn");
+    const zoomOutBtn = document.getElementById("zoom-out-btn");
+    const zoomResetBtn = document.getElementById("zoom-reset-btn");
     const jumpModal = document.getElementById("jump-modal");
     const jumpInput = document.getElementById("jump-input");
-    const btnJumpCancel = document.getElementById("btn-jump-cancel");
-    const btnJumpGo = document.getElementById("btn-jump-go");
-    const statusToast = document.getElementById("status-toast");
-    const statusToastText = document.getElementById("status-toast-text");
+    const jumpCancelBtn = document.getElementById("jump-cancel-btn");
+    const jumpGoBtn = document.getElementById("jump-go-btn");
+    const loadingOverlay = document.getElementById("loading-overlay");
+    const loadingText = document.getElementById("loading-text");
+    const cancelLoadingBtn = document.getElementById("cancel-loading-btn");
 
+    // State
     let pdfDoc = null;
-    let currentPage = 1;
     let totalPages = 0;
+    let currentPage = 1;
     let currentScale = 1.0;
+    let isVerticalScroll = true;
+    let awaitingReplacementFile = false;
     const MIN_SCALE = 0.6;
     const MAX_SCALE = 4.0;
-    let isHorizontal = false;
-    let hudVisible = true;
-    let pageWrappers = [];
-    let pageCanvases = [];
-    let pageMetrics = [];
 
-    let toastTimer = null;
-    function showToast(message) {
-      statusToastText.textContent = message;
-      statusToast.classList.remove("hidden");
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        statusToast.classList.add("hidden");
-      }, 2500);
-    }
+    let pageMetrics = [];   // [{ baseWidth, baseHeight, fitScale }]
+    let pageWrappers = [];  // [HTMLElement]
+    let pageCanvases = [];  // [HTMLCanvasElement]
 
-    function updateZoomLabel() {
-      zoomLabel.textContent = `${Math.round(currentScale * 100)}%`;
-    }
+    let activeRenderToken = 0;
+    let isLoading = false;
 
-    function clampScroll() {
-      const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-      const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-      viewport.scrollLeft = Math.min(maxScrollLeft, Math.max(0, viewport.scrollLeft));
-      viewport.scrollTop = Math.min(maxScrollTop, Math.max(0, viewport.scrollTop));
-    }
+    // Pinch state
+    let isPinching = false;
+    let isPinchRendering = false;
+    let isZoomingOrFinalizing = false;
+    let pendingFinalRender = false;
+    let initialPinchDistance = 0;
+    let pinchStartScale = 1.0;
+    let pinchAnchorPageIdx = 0;
+    let pinchAnchorRelX = 0.5;
+    let pinchAnchorRelY = 0.5;
 
-    function applyScrollClamped(nextLeft, nextTop) {
-      const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-      const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-      if (typeof nextLeft === "number" && !Number.isNaN(nextLeft)) {
-        viewport.scrollLeft = Math.min(maxScrollLeft, Math.max(0, nextLeft));
-      }
-      if (typeof nextTop === "number" && !Number.isNaN(nextTop)) {
-        viewport.scrollTop = Math.min(maxScrollTop, Math.max(0, nextTop));
+    function showLoading(message) {
+      loadingText.textContent = message || "読み込み中...";
+      loadingOverlay.classList.remove("hidden");
+      isLoading = true;
+      if (window.refreshAllLiquidGlass) {
+        requestAnimationFrame(window.refreshAllLiquidGlass);
       }
     }
 
-    // Load PDF button
-    btnLoadPdf.addEventListener("click", (e) => {
-      e.stopPropagation();
+    function hideLoading() {
+      loadingOverlay.classList.add("hidden");
+      isLoading = false;
+    }
+
+    function resetToTopPage() {
+      activeRenderToken++;
+      pdfDoc = null;
+      totalPages = 0;
+      currentPage = 1;
+      currentScale = 1.0;
+      pageMetrics = [];
+      pageWrappers = [];
+      pageCanvases = [];
+      pagesContainer.innerHTML = "";
+      docTitle.textContent = "Liquid Glass PDF";
+      pageCurrentEl.textContent = "0";
+      pageTotalEl.textContent = "0";
+      zoomReadout.textContent = "100%";
+      viewport.scrollLeft = 0;
+      viewport.scrollTop = 0;
+      bottomBar.classList.add("hidden");
+      emptyState.classList.remove("hidden");
+      hideLoading();
+    }
+
+    cancelLoadingBtn.addEventListener("click", () => {
+      activeRenderToken++;
+      hideLoading();
+      awaitingReplacementFile = true;
       fileInput.value = "";
       fileInput.click();
     });
 
-    fileInput.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-
-      if (!window.pdfjsLib) {
-        showToast("PDFライブラリの読み込みに失敗しました");
-        return;
-      }
-
-      pdfTitle.textContent = file.name;
-      showToast("PDFを読み込み中...");
-
-      try {
-        const arrayBuffer = await file.arrayBuffer();
-        const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
-        pdfDoc = await loadingTask.promise;
-        totalPages = pdfDoc.numPages;
-        currentPage = 1;
-        currentScale = 1.0;
-        updateZoomLabel();
-        pageCurrentEl.textContent = "1";
-        pageTotalEl.textContent = String(totalPages);
-
-        await renderAllPages();
-        viewport.scrollTop = 0;
-        viewport.scrollLeft = isHorizontal ? viewport.scrollWidth : 0;
-        initAllGlass();
-        showToast(`${totalPages}ページを読み込みました`);
-      } catch (err) {
-        console.error("PDF読み込みエラー:", err);
-        showToast("PDFを開けませんでした");
+    fileInput.addEventListener("cancel", () => {
+      if (awaitingReplacementFile) {
+        awaitingReplacementFile = false;
+        resetToTopPage();
       }
     });
 
-    async function renderAllPages() {
-      if (!pdfDoc) return;
-      pagesContainer.innerHTML = "";
-      pageWrappers = [];
-      pageCanvases = [];
-      pageMetrics = [];
+    // Fallback for browsers where 'cancel' event on file input doesn't fire
+    window.addEventListener("focus", () => {
+      if (!awaitingReplacementFile) return;
+      setTimeout(() => {
+        if (awaitingReplacementFile && (!fileInput.files || fileInput.files.length === 0)) {
+          awaitingReplacementFile = false;
+          resetToTopPage();
+        }
+      }, 350);
+    });
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const maxWidth = Math.max(240, Math.min(window.innerWidth - 32, 900));
-
-      for (let num = 1; num <= totalPages; num++) {
-        const page = await pdfDoc.getPage(num);
-        const baseViewport = page.getViewport({ scale: 1.0 });
-        const fitScale = maxWidth / baseViewport.width;
-        const renderViewport = page.getViewport({ scale: fitScale * currentScale * dpr });
-
-        pageMetrics.push({
-          baseWidth: baseViewport.width,
-          baseHeight: baseViewport.height,
-          fitScale,
-        });
-
-        const wrapper = document.createElement("div");
-        wrapper.className = "pdf-page-wrapper";
-        wrapper.dataset.page = String(num);
-        wrapper.style.width = `${Math.round(baseViewport.width * fitScale * currentScale)}px`;
-        wrapper.style.height = `${Math.round(baseViewport.height * fitScale * currentScale)}px`;
-
-        const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d");
-        canvas.width = Math.max(1, Math.round(renderViewport.width));
-        canvas.height = Math.max(1, Math.round(renderViewport.height));
-        canvas.style.width = "100%";
-        canvas.style.height = "100%";
-        wrapper.appendChild(canvas);
-        pagesContainer.appendChild(wrapper);
-        pageWrappers.push(wrapper);
-        pageCanvases.push(canvas);
-
-        await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
-      }
+    function openFilePicker() {
+      awaitingReplacementFile = false;
+      fileInput.click();
     }
 
-    async function renderHighResCanvasesInPlace() {
-      if (!pdfDoc || !pageWrappers.length) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    openBtn.addEventListener("click", openFilePicker);
+    emptyOpenBtn.addEventListener("click", openFilePicker);
 
-      for (let idx = 0; idx < totalPages; idx++) {
-        const pageNum = idx + 1;
-        const m = pageMetrics[idx];
-        const wrapper = pageWrappers[idx];
-        const canvas = pageCanvases[idx];
-        if (!m || !wrapper || !canvas) continue;
+    fileInput.addEventListener("change", async (e) => {
+      awaitingReplacementFile = false;
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      docTitle.textContent = file.name.replace(/\.pdf$/i, "") || "PDF";
+      const arrayBuffer = await file.arrayBuffer();
+      await loadPdf(arrayBuffer);
+      fileInput.value = "";
+    });
 
-        wrapper.style.width = `${Math.round(m.baseWidth * m.fitScale * currentScale)}px`;
-        wrapper.style.height = `${Math.round(m.baseHeight * m.fitScale * currentScale)}px`;
+    async function loadPdf(arrayBuffer) {
+      const myToken = ++activeRenderToken;
+      showLoading("PDFを読み込み中...");
+      try {
+        const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+        const loadedDoc = await loadingTask.promise;
+        if (myToken !== activeRenderToken) return;
 
-        const page = await pdfDoc.getPage(pageNum);
-        const renderViewport = page.getViewport({ scale: m.fitScale * currentScale * dpr });
-        const ctx = canvas.getContext("2d");
-        canvas.width = Math.max(1, Math.round(renderViewport.width));
-        canvas.height = Math.max(1, Math.round(renderViewport.height));
-        canvas.style.width = "100%";
-        canvas.style.height = "100%";
+        pdfDoc = loadedDoc;
+        totalPages = pdfDoc.numPages;
+        currentPage = 1;
+        currentScale = 1.0;
+        pageCurrentEl.textContent = "1";
+        pageTotalEl.textContent = String(totalPages);
+        zoomReadout.textContent = "100%";
 
-        await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
-      }
-    }
+        pagesContainer.innerHTML = "";
+        pageMetrics = [];
+        pageWrappers = [];
+        pageCanvases = [];
 
-    function scrollToPage(pageNum, smooth = true) {
-      const clamped = Math.max(1, Math.min(totalPages || 1, pageNum));
-      const target = pageWrappers[clamped - 1];
-      if (!target) return;
+        const availableWidth = Math.max(240, viewport.clientWidth - 32);
 
-      const vpRect = viewport.getBoundingClientRect();
-      const targetRect = target.getBoundingClientRect();
+        for (let i = 1; i <= totalPages; i++) {
+          if (myToken !== activeRenderToken) return;
+          loadingText.textContent = `ページを準備中... (${i}/${totalPages})`;
+          const page = await pdfDoc.getPage(i);
+          const unscaledVp = page.getViewport({ scale: 1.0 });
+          const fitScale = availableWidth / unscaledVp.width;
+          const baseWidth = unscaledVp.width * fitScale;
+          const baseHeight = unscaledVp.height * fitScale;
 
-      let nextLeft = viewport.scrollLeft;
-      let nextTop = viewport.scrollTop;
+          pageMetrics.push({ baseWidth, baseHeight, fitScale });
 
-      if (isHorizontal) {
-        const targetCenterOffset = (targetRect.left - vpRect.left) + viewport.scrollLeft + targetRect.width / 2;
-        nextLeft = targetCenterOffset - vpRect.width / 2;
-        nextTop = 0;
-      } else {
-        const targetTopOffset = (targetRect.top - vpRect.top) + viewport.scrollTop;
-        nextTop = Math.max(0, targetTopOffset - 96);
-        const targetCenterOffset = (targetRect.left - vpRect.left) + viewport.scrollLeft + targetRect.width / 2;
-        nextLeft = targetCenterOffset - vpRect.width / 2;
-      }
+          const wrapper = document.createElement("div");
+          wrapper.className = "page-wrapper";
+          wrapper.style.width = `${baseWidth}px`;
+          wrapper.style.height = `${baseHeight}px`;
+          wrapper.dataset.page = String(i);
 
-      const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-      const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-      nextLeft = Math.min(maxScrollLeft, Math.max(0, nextLeft));
-      nextTop = Math.min(maxScrollTop, Math.max(0, nextTop));
+          const canvas = document.createElement("canvas");
+          wrapper.appendChild(canvas);
+          pagesContainer.appendChild(wrapper);
 
-      if (smooth) {
-        viewport.scrollTo({ left: nextLeft, top: nextTop, behavior: "smooth" });
-      } else {
-        viewport.scrollLeft = nextLeft;
-        viewport.scrollTop = nextTop;
-      }
-
-      currentPage = clamped;
-      pageCurrentEl.textContent = String(currentPage);
-    }
-
-    // Track current page on scroll
-    let isZoomingOrFinalizing = false;
-    let lockedPageDuringZoom = null;
-
-    viewport.addEventListener(
-      "scroll",
-      () => {
-        if (!pageWrappers.length) return;
-        if (isZoomingOrFinalizing && lockedPageDuringZoom !== null) {
-          currentPage = lockedPageDuringZoom;
-          pageCurrentEl.textContent = String(currentPage);
-          return;
+          pageWrappers.push(wrapper);
+          pageCanvases.push(canvas);
         }
 
-        const vpRect = viewport.getBoundingClientRect();
-        const centerX = vpRect.left + vpRect.width / 2;
-        const centerY = vpRect.top + vpRect.height / 2;
-
-        let closest = currentPage;
-        let minDist = Infinity;
-        pageWrappers.forEach((wrapper, idx) => {
-          const r = wrapper.getBoundingClientRect();
-          const dist = isHorizontal
-            ? Math.abs(r.left + r.width / 2 - centerX)
-            : Math.abs(r.top + r.height / 2 - centerY);
-          if (dist < minDist) {
-            minDist = dist;
-            closest = idx + 1;
-          }
-        });
-
-        if (closest !== currentPage) {
-          currentPage = closest;
-          pageCurrentEl.textContent = String(currentPage);
+        emptyState.classList.add("hidden");
+        bottomBar.classList.remove("hidden");
+        if (window.refreshAllLiquidGlass) {
+          requestAnimationFrame(window.refreshAllLiquidGlass);
         }
-      },
-      { passive: true }
-    );
+        viewport.scrollLeft = 0;
+        viewport.scrollTop = 0;
 
-    // Toggle HUD on single tap
-    let touchMoved = false;
-    viewport.addEventListener(
-      "touchstart",
-      (e) => {
-        if (e.touches.length === 1) {
-          touchMoved = false;
+        await renderHighResCanvasesInPlace(currentScale, myToken, 0);
+      } catch (err) {
+        console.error(err);
+        loadingText.textContent = "PDFの読み込みに失敗しました";
+      } finally {
+        if (myToken === activeRenderToken) {
+          hideLoading();
         }
-      },
-      { passive: true }
-    );
-
-    viewport.addEventListener(
-      "click",
-      (e) => {
-        if (touchMoved) return;
-        if (
-          e.target.closest("#hud-top") ||
-          e.target.closest("#hud-bottom") ||
-          e.target.closest("#jump-modal") ||
-          e.target.closest("#empty-state")
-        ) {
-          return;
-        }
-        hudVisible = !hudVisible;
-        hudTop.classList.toggle("hud-hidden-top", !hudVisible);
-        hudBottom.classList.toggle("hud-hidden-bottom", !hudVisible);
       }
-    );
-
-    // Two-finger pinch to zoom (midpoint-centered & clamped at edges)
-    let initialPinchDistance = null;
-    let initialScale = 1.0;
-    let lastMidClientX = null;
-    let lastMidClientY = null;
-    let isPinchRendering = false;
-    let pendingFinalRender = false;
-
-    function getTouchDistance(touches) {
-      const dx = touches[0].clientX - touches[1].clientX;
-      const dy = touches[0].clientY - touches[1].clientY;
-      return Math.hypot(dx, dy);
-    }
-
-    function getTouchMidpoint(touches) {
-      return {
-        x: (touches[0].clientX + touches[1].clientX) / 2,
-        y: (touches[0].clientY + touches[1].clientY) / 2,
-      };
     }
 
     function applyScaleToWrappers(scale) {
-      pageWrappers.forEach((wrapper, idx) => {
-        const m = pageMetrics[idx];
-        if (!m) return;
-        wrapper.style.width = `${Math.round(m.baseWidth * m.fitScale * scale)}px`;
-        wrapper.style.height = `${Math.round(m.baseHeight * m.fitScale * scale)}px`;
-      });
+      for (let i = 0; i < pageWrappers.length; i++) {
+        const m = pageMetrics[i];
+        const w = Math.max(1, Math.round(m.baseWidth * scale));
+        const h = Math.max(1, Math.round(m.baseHeight * scale));
+        pageWrappers[i].style.width = `${w}px`;
+        pageWrappers[i].style.height = `${h}px`;
+      }
+      zoomReadout.textContent = `${Math.round(scale * 100)}%`;
     }
 
-    viewport.addEventListener(
-      "touchstart",
-      (e) => {
-        if (!pdfDoc || !pageWrappers.length) return;
-        if (e.touches.length === 2) {
-          e.preventDefault();
-          touchMoved = true;
-          initialPinchDistance = getTouchDistance(e.touches);
-          initialScale = currentScale;
-          const mid = getTouchMidpoint(e.touches);
-          lastMidClientX = mid.x;
-          lastMidClientY = mid.y;
-          isZoomingOrFinalizing = true;
-          lockedPageDuringZoom = currentPage;
+    async function renderHighResCanvasesInPlace(scale, token, priorityIdx = 0) {
+      if (!pdfDoc || totalPages === 0) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      // Build order starting from priorityIdx outward
+      const order = [];
+      for (let i = 0; i < totalPages; i++) order.push(i);
+      order.sort((a, b) => Math.abs(a - priorityIdx) - Math.abs(b - priorityIdx));
+
+      for (const idx of order) {
+        if (token !== activeRenderToken) return;
+        const pageNum = idx + 1;
+        const m = pageMetrics[idx];
+        const canvas = pageCanvases[idx];
+        const page = await pdfDoc.getPage(pageNum);
+        if (token !== activeRenderToken) return;
+
+        const renderScale = m.fitScale * scale * dpr;
+        const vp = page.getViewport({ scale: renderScale });
+
+        canvas.width = Math.max(1, Math.floor(vp.width));
+        canvas.height = Math.max(1, Math.floor(vp.height));
+
+        const ctx = canvas.getContext("2d", { alpha: false });
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      }
+    }
+
+    function clampScroll() {
+      const maxLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const maxTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      if (viewport.scrollLeft < 0) viewport.scrollLeft = 0;
+      else if (viewport.scrollLeft > maxLeft) viewport.scrollLeft = maxLeft;
+      if (viewport.scrollTop < 0) viewport.scrollTop = 0;
+      else if (viewport.scrollTop > maxTop) viewport.scrollTop = maxTop;
+    }
+
+    function updateCurrentPage() {
+      if (isPinching || isZoomingOrFinalizing || pageWrappers.length === 0) return;
+      const vpRect = viewport.getBoundingClientRect();
+      const centerX = vpRect.left + vpRect.width * 0.5;
+      const centerY = vpRect.top + vpRect.height * 0.45;
+      let bestIdx = 0;
+      let bestDist = Infinity;
+
+      for (let i = 0; i < pageWrappers.length; i++) {
+        const r = pageWrappers[i].getBoundingClientRect();
+        const d = isVerticalScroll
+          ? Math.abs((r.top + r.bottom) * 0.5 - centerY)
+          : Math.abs((r.left + r.right) * 0.5 - centerX);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
         }
-      },
-      { passive: false }
-    );
+      }
+      currentPage = bestIdx + 1;
+      pageCurrentEl.textContent = String(currentPage);
+    }
 
-    viewport.addEventListener(
-      "touchmove",
-      (e) => {
-        if (e.touches.length >= 2) {
-          e.preventDefault();
-          touchMoved = true;
-          if (!pdfDoc || !pageWrappers.length || !initialPinchDistance) return;
+    viewport.addEventListener("scroll", updateCurrentPage, { passive: true });
 
-          const currentDist = getTouchDistance(e.touches);
-          if (currentDist <= 0) return;
+    function jumpToPage(pageNum, smooth = true) {
+      if (pageWrappers.length === 0) return;
+      const targetPage = Math.max(1, Math.min(totalPages, Math.floor(pageNum)));
+      const wrapper = pageWrappers[targetPage - 1];
+      if (!wrapper) return;
 
-          const mid = getTouchMidpoint(e.touches);
-          const vpRect = viewport.getBoundingClientRect();
+      const vpRect = viewport.getBoundingClientRect();
+      const r = wrapper.getBoundingClientRect();
+      const behavior = smooth ? "smooth" : "auto";
 
-          const prevMidVpX = (lastMidClientX ?? mid.x) - vpRect.left;
-          const prevMidVpY = (lastMidClientY ?? mid.y) - vpRect.top;
-          const nextMidVpX = mid.x - vpRect.left;
-          const nextMidVpY = mid.y - vpRect.top;
+      if (isVerticalScroll) {
+        const nextTop = Math.max(0, viewport.scrollTop + (r.top - vpRect.top) - 82);
+        viewport.scrollTo({ top: nextTop, behavior });
+      } else {
+        const nextLeft = Math.max(0, viewport.scrollLeft + (r.left - vpRect.left) - 16);
+        viewport.scrollTo({ left: nextLeft, behavior });
+      }
 
-          const prevScale = currentScale;
-          const rawNextScale = initialScale * (currentDist / initialPinchDistance);
-          const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, rawNextScale));
-          const ratio = prevScale > 0 ? nextScale / prevScale : 1;
+      currentPage = targetPage;
+      pageCurrentEl.textContent = String(currentPage);
+    }
 
-          // 2本指の中点を中心にして拡大縮小し、パン移動分も反映
-          // （左端・上端側は 0 で、右端・下端側は scrollWidth/Height - clientWidth/Height で自然に止める）
-          const docMidX = viewport.scrollLeft + prevMidVpX;
-          const docMidY = viewport.scrollTop + prevMidVpY;
+    // Page Jump Modal handlers
+    pageIndicator.addEventListener("click", () => {
+      if (!pdfDoc || totalPages === 0) return;
+      jumpInput.max = String(totalPages);
+      jumpInput.value = String(currentPage);
+      jumpModal.classList.remove("hidden");
+      if (window.refreshAllLiquidGlass) {
+        requestAnimationFrame(window.refreshAllLiquidGlass);
+      }
+      setTimeout(() => jumpInput.select(), 50);
+    });
 
-          currentScale = nextScale;
-          updateZoomLabel();
-          applyScaleToWrappers(nextScale);
+    jumpCancelBtn.addEventListener("click", () => jumpModal.classList.add("hidden"));
+    jumpModal.addEventListener("click", (e) => {
+      if (e.target === jumpModal) jumpModal.classList.add("hidden");
+    });
 
-          const panDeltaX = nextMidVpX - prevMidVpX;
-          const panDeltaY = nextMidVpY - prevMidVpY;
+    function submitJump() {
+      const val = parseInt(jumpInput.value, 10);
+      if (!Number.isNaN(val)) {
+        jumpToPage(val, true);
+      }
+      jumpModal.classList.add("hidden");
+    }
 
-          const desiredLeft = docMidX * ratio - prevMidVpX - panDeltaX;
-          const desiredTop = docMidY * ratio - prevMidVpY - panDeltaY;
-          applyScrollClamped(desiredLeft, desiredTop);
+    jumpGoBtn.addEventListener("click", submitJump);
+    jumpInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitJump();
+    });
 
-          lastMidClientX = mid.x;
-          lastMidClientY = mid.y;
-        } else if (e.touches.length === 1) {
-          touchMoved = true;
+    // Vertical / Horizontal Scroll Mode Toggle
+    scrollModeBtn.addEventListener("click", () => {
+      if (!pdfDoc) return;
+      const keepPage = currentPage;
+      isVerticalScroll = !isVerticalScroll;
+      pagesContainer.classList.toggle("horizontal", !isVerticalScroll);
+      scrollModeBtn.textContent = isVerticalScroll ? "縦" : "横";
+      requestAnimationFrame(() => {
+        jumpToPage(keepPage, false);
+      });
+    });
+
+    function getTouchDistance(t1, t2) {
+      return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    }
+
+    function getTouchMidpoint(t1, t2) {
+      return {
+        x: (t1.clientX + t2.clientX) * 0.5,
+        y: (t1.clientY + t2.clientY) * 0.5
+      };
+    }
+
+    function captureAnchorAtPoint(clientX, clientY) {
+      let bestIdx = currentPage - 1;
+      let bestDist = Infinity;
+      for (let i = 0; i < pageWrappers.length; i++) {
+        const r = pageWrappers[i].getBoundingClientRect();
+        if (clientY >= r.top && clientY <= r.bottom) {
+          bestIdx = i;
+          break;
         }
-      },
-      { passive: false }
-    );
+        const midY = (r.top + r.bottom) * 0.5;
+        const d = Math.abs(midY - clientY);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      bestIdx = Math.max(0, Math.min(pageWrappers.length - 1, bestIdx));
+      const rect = pageWrappers[bestIdx].getBoundingClientRect();
+      pinchAnchorPageIdx = bestIdx;
+      pinchAnchorRelX = rect.width > 0 ? (clientX - rect.left) / rect.width : 0.5;
+      pinchAnchorRelY = rect.height > 0 ? (clientY - rect.top) / rect.height : 0.5;
+    }
+
+    function alignAnchorToPoint(clientX, clientY) {
+      const wrapper = pageWrappers[pinchAnchorPageIdx];
+      if (!wrapper) return;
+      const rect = wrapper.getBoundingClientRect();
+      const targetX = rect.left + rect.width * pinchAnchorRelX;
+      const targetY = rect.top + rect.height * pinchAnchorRelY;
+
+      const deltaX = targetX - clientX;
+      const deltaY = targetY - clientY;
+
+      const maxLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const maxTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+
+      viewport.scrollLeft = Math.max(0, Math.min(maxLeft, viewport.scrollLeft + deltaX));
+      viewport.scrollTop = Math.max(0, Math.min(maxTop, viewport.scrollTop + deltaY));
+    }
 
     async function finalizeZoomRender() {
-      if (!pdfDoc || !pageWrappers.length) return;
       if (isPinchRendering) {
         pendingFinalRender = true;
         return;
       }
-
       isPinchRendering = true;
       isZoomingOrFinalizing = true;
       pendingFinalRender = false;
+      const myToken = ++activeRenderToken;
 
-      const targetPageNum = lockedPageDuringZoom ?? currentPage;
-      const targetIdx = Math.max(0, Math.min(pageWrappers.length - 1, targetPageNum - 1));
+      const targetIdx = Math.max(0, Math.min(pageWrappers.length - 1, pinchAnchorPageIdx));
 
       try {
-        const vpRect = viewport.getBoundingClientRect();
-        const anchorVpX = vpRect.width / 2;
-        const anchorVpY = vpRect.height / 2;
-
-        const targetWrapper = pageWrappers[targetIdx];
-        const beforeRect = targetWrapper.getBoundingClientRect();
-
-        const relX =
-          beforeRect.width > 0
-            ? Math.max(0, Math.min(1, (vpRect.left + anchorVpX - beforeRect.left) / beforeRect.width))
-            : 0.5;
-        const relY =
-          beforeRect.height > 0
-            ? Math.max(0, Math.min(1, (vpRect.top + anchorVpY - beforeRect.top) / beforeRect.height))
-            : 0.5;
-
-        await renderHighResCanvasesInPlace();
-
-        const afterWrapper = pageWrappers[targetIdx];
-        if (afterWrapper) {
-          const afterRect = afterWrapper.getBoundingClientRect();
-          const targetPointDocX =
-            afterRect.left - vpRect.left + viewport.scrollLeft + afterRect.width * relX;
-          const targetPointDocY =
-            afterRect.top - vpRect.top + viewport.scrollTop + afterRect.height * relY;
-
-          applyScrollClamped(targetPointDocX - anchorVpX, targetPointDocY - anchorVpY);
-        }
-
+        await renderHighResCanvasesInPlace(currentScale, myToken, targetIdx);
         currentPage = targetIdx + 1;
         pageCurrentEl.textContent = String(currentPage);
       } finally {
@@ -939,132 +1026,77 @@
         if (pendingFinalRender) {
           finalizeZoomRender();
         } else {
-          setTimeout(() => {
-            isZoomingOrFinalizing = false;
-            lockedPageDuringZoom = null;
-          }, 120);
+          isZoomingOrFinalizing = false;
         }
       }
     }
 
-    viewport.addEventListener(
-      "touchend",
-      (e) => {
-        if (e.touches.length < 2 && initialPinchDistance !== null) {
-          initialPinchDistance = null;
-          lastMidClientX = null;
-          lastMidClientY = null;
-          finalizeZoomRender();
-        }
-        clampScroll();
-      },
-      { passive: true }
-    );
-
-    viewport.addEventListener(
-      "touchcancel",
-      () => {
-        initialPinchDistance = null;
-        lastMidClientX = null;
-        lastMidClientY = null;
-        isZoomingOrFinalizing = false;
-        lockedPageDuringZoom = null;
-        clampScroll();
-      },
-      { passive: true }
-    );
-
-    viewport.addEventListener(
-      "touchcancel",
-      () => {
-        initialPinchDistance = null;
-        lastMidClientX = null;
-        lastMidClientY = null;
-        isZoomingOrFinalizing = false;
-        lockedPageDuringZoom = null;
-      },
-      { passive: true }
-    );
-
-    // Reset zoom button
-    btnResetZoom.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      if (!pdfDoc) return;
-      currentScale = 1.0;
-      updateZoomLabel();
-      await renderAllPages();
-      scrollToPage(currentPage, false);
-    });
-
-    // Layout toggle button (Vertical / Horizontal with Page 1 on the right)
-    btnToggleLayout.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      isHorizontal = !isHorizontal;
-      pagesContainer.classList.toggle("horizontal", isHorizontal);
-      btnToggleLayout.textContent = isHorizontal ? "横スクロール" : "縦スクロール";
-
-      if (pdfDoc) {
-        const targetPage = currentPage;
-        await renderAllPages();
-        scrollToPage(targetPage, false);
+    // Two-finger pinch zoom handlers
+    viewport.addEventListener("touchstart", (e) => {
+      if (isLoading || pageWrappers.length === 0) return;
+      if (e.touches.length === 2) {
+        isPinching = true;
+        isZoomingOrFinalizing = true;
+        activeRenderToken++; // cancel any background high-res render
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        initialPinchDistance = Math.max(10, getTouchDistance(t1, t2));
+        pinchStartScale = currentScale;
+        const mid = getTouchMidpoint(t1, t2);
+        captureAnchorAtPoint(mid.x, mid.y);
       }
-    });
+    }, { passive: true });
 
-    // Page Jump Modal
-    btnPageJump.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (!pdfDoc) return;
-      jumpInput.max = String(totalPages);
-      jumpInput.value = String(currentPage);
-      jumpModal.classList.remove("hidden");
-      jumpModal.classList.add("flex");
-      initAllGlass();
-      jumpInput.focus();
-      jumpInput.select();
-    });
+    viewport.addEventListener("touchmove", (e) => {
+      if (!isPinching || e.touches.length !== 2) return;
+      e.preventDefault();
 
-    function closeJumpModal() {
-      jumpModal.classList.add("hidden");
-      jumpModal.classList.remove("flex");
-    }
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = Math.max(10, getTouchDistance(t1, t2));
+      const mid = getTouchMidpoint(t1, t2);
 
-    btnJumpCancel.addEventListener("click", closeJumpModal);
-    jumpModal.addEventListener("click", (e) => {
-      if (e.target === jumpModal) closeJumpModal();
-    });
+      const nextScale = Math.max(
+        MIN_SCALE,
+        Math.min(MAX_SCALE, pinchStartScale * (dist / initialPinchDistance))
+      );
 
-    function submitJump() {
-      const pageNum = parseInt(jumpInput.value, 10);
-      if (!Number.isNaN(pageNum) && pageNum >= 1 && pageNum <= totalPages) {
-        closeJumpModal();
-        scrollToPage(pageNum, true);
+      if (Math.abs(nextScale - currentScale) > 0.001) {
+        currentScale = nextScale;
+        applyScaleToWrappers(currentScale);
+      }
+      alignAnchorToPoint(mid.x, mid.y);
+    }, { passive: false });
+
+    function handleTouchEnd(e) {
+      if (!isPinching) return;
+      if (e.touches.length < 2) {
+        isPinching = false;
+        clampScroll();
+        finalizeZoomRender();
       }
     }
 
-    btnJumpGo.addEventListener("click", submitJump);
-    jumpInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") submitJump();
-      if (e.key === "Escape") closeJumpModal();
-    });
+    viewport.addEventListener("touchend", handleTouchEnd, { passive: true });
+    viewport.addEventListener("touchcancel", handleTouchEnd, { passive: true });
 
-    // Redraw glasses on window resize
-    let resizeTimer = null;
-    window.addEventListener("resize", () => {
-      initAllGlass();
-      if (!pdfDoc) return;
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(async () => {
-        const targetPage = currentPage;
-        await renderAllPages();
-        scrollToPage(targetPage, false);
-      }, 200);
-    });
+    // Button zoom controls
+    function zoomByButton(nextScale) {
+      if (!pdfDoc || pageWrappers.length === 0) return;
+      const vpRect = viewport.getBoundingClientRect();
+      const midX = vpRect.left + vpRect.width * 0.5;
+      const midY = vpRect.top + vpRect.height * 0.5;
 
-    // Initial glass setup
-    window.addEventListener("DOMContentLoaded", () => {
-      initAllGlass();
-    });
-    initAllGlass();
+      captureAnchorAtPoint(midX, midY);
+      currentScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, nextScale));
+      applyScaleToWrappers(currentScale);
+      alignAnchorToPoint(midX, midY);
+      finalizeZoomRender();
+    }
+
+    zoomInBtn.addEventListener("click", () => zoomByButton(currentScale * 1.25));
+    zoomOutBtn.addEventListener("click", () => zoomByButton(currentScale / 1.25));
+    zoomResetBtn.addEventListener("click", () => zoomByButton(1.0));
   </script>
 </body>
 </html>
