@@ -27,6 +27,14 @@
     * {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+
+    *::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
     }
 
     html, body {
@@ -125,6 +133,30 @@
       border: none;
       color: var(--text-color);
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .page-num-slot {
+      display: inline-block;
+      min-width: calc(var(--page-digits, 1) * 1ch);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .page-sep-slot {
+      display: inline-block;
+      padding: 0 3px;
+      text-align: center;
+    }
+
+    .page-total-slot {
+      display: inline-block;
+      min-width: calc(var(--page-digits, 1) * 1ch);
+      text-align: left;
+      font-variant-numeric: tabular-nums;
     }
 
     .page-badge:active {
@@ -187,7 +219,7 @@
     }
 
     #pdf-pages.horizontal {
-      flex-direction: row;
+      flex-direction: row-reverse;
       align-items: flex-start;
       min-height: 100%;
       height: max-content;
@@ -383,8 +415,8 @@
   <!-- Top Bar -->
   <header class="top-bar liquid-glass">
     <div class="title-group">
-      <span class="app-title" id="doc-title">Liquid Glass PDF</span>
-      <button class="page-badge" id="page-indicator" type="button" title="ページジャンプ"><span id="page-current">0</span> / <span id="page-total">0</span></button>
+      <span class="app-title" id="doc-title">PDF Reader</span>
+      <button class="page-badge" id="page-indicator" type="button" title="ページジャンプ"><span class="page-num-slot" id="page-current">0</span><span class="page-sep-slot">/</span><span class="page-total-slot" id="page-total">0</span></button>
     </div>
     <div class="controls">
       <button class="btn btn-primary" id="open-btn" type="button">PDFを読み込む</button>
@@ -401,7 +433,7 @@
   <section class="empty-state" id="empty-state">
     <div class="empty-card liquid-glass">
       <h2>PDFを読み込む</h2>
-      <p>端末内のPDFファイルを選択して表示します。2本指のピンチ操作で指の中点を中心に滑らかに拡大縮小できます。</p>
+      <p>端末内のPDFファイルを選択して表示します。</p>
       <button class="btn btn-primary" id="empty-open-btn" type="button">ファイルを選択</button>
     </div>
   </section>
@@ -467,7 +499,6 @@
 
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
-            // Signed distance inside rounded rect
             const px = Math.abs(x - w * 0.5) - (w * 0.5 - r);
             const py = Math.abs(y - h * 0.5) - (h * 0.5 - r);
             const ox = Math.max(px, 0);
@@ -651,9 +682,9 @@
     const MIN_SCALE = 0.6;
     const MAX_SCALE = 4.0;
 
-    let pageMetrics = [];   // [{ baseWidth, baseHeight, fitScale }]
-    let pageWrappers = [];  // [HTMLElement]
-    let pageCanvases = [];  // [HTMLCanvasElement]
+    let pageMetrics = [];
+    let pageWrappers = [];
+    let pageCanvases = [];
 
     let activeRenderToken = 0;
     let isLoading = false;
@@ -669,8 +700,26 @@
     let pinchAnchorRelX = 0.5;
     let pinchAnchorRelY = 0.5;
 
-    function showLoading(message) {
-      loadingText.textContent = message || "読み込み中...";
+    function syncPageIndicatorDisplay(force = false) {
+      if (!pdfDoc || totalPages <= 0) {
+        pageIndicator.style.setProperty("--page-digits", "1");
+        pageCurrentEl.textContent = "0";
+        pageTotalEl.textContent = "0";
+        return;
+      }
+      const digits = Math.max(1, String(totalPages).length);
+      pageIndicator.style.setProperty("--page-digits", String(digits));
+      const clamped = Math.max(1, Math.min(totalPages, currentPage));
+      if (force || pageCurrentEl.textContent !== String(clamped)) {
+        pageCurrentEl.textContent = String(clamped);
+      }
+      if (force || pageTotalEl.textContent !== String(totalPages)) {
+        pageTotalEl.textContent = String(totalPages);
+      }
+    }
+
+    function showLoading() {
+      loadingText.textContent = "読み込み中...";
       loadingOverlay.classList.remove("hidden");
       isLoading = true;
       if (window.refreshAllLiquidGlass) {
@@ -693,9 +742,8 @@
       pageWrappers = [];
       pageCanvases = [];
       pagesContainer.innerHTML = "";
-      docTitle.textContent = "Liquid Glass PDF";
-      pageCurrentEl.textContent = "0";
-      pageTotalEl.textContent = "0";
+      docTitle.textContent = "PDF Reader";
+      syncPageIndicatorDisplay(true);
       zoomReadout.textContent = "100%";
       viewport.scrollLeft = 0;
       viewport.scrollTop = 0;
@@ -719,7 +767,6 @@
       }
     });
 
-    // Fallback for browsers where 'cancel' event on file input doesn't fire
     window.addEventListener("focus", () => {
       if (!awaitingReplacementFile) return;
       setTimeout(() => {
@@ -742,7 +789,7 @@
       awaitingReplacementFile = false;
       const file = e.target.files && e.target.files[0];
       if (!file) return;
-      docTitle.textContent = file.name.replace(/\.pdf$/i, "") || "PDF";
+      docTitle.textContent = "PDF Reader";
       const arrayBuffer = await file.arrayBuffer();
       await loadPdf(arrayBuffer);
       fileInput.value = "";
@@ -750,7 +797,7 @@
 
     async function loadPdf(arrayBuffer) {
       const myToken = ++activeRenderToken;
-      showLoading("PDFを読み込み中...");
+      showLoading();
       try {
         const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
         const loadedDoc = await loadingTask.promise;
@@ -760,8 +807,7 @@
         totalPages = pdfDoc.numPages;
         currentPage = 1;
         currentScale = 1.0;
-        pageCurrentEl.textContent = "1";
-        pageTotalEl.textContent = String(totalPages);
+        syncPageIndicatorDisplay(true);
         zoomReadout.textContent = "100%";
 
         pagesContainer.innerHTML = "";
@@ -773,7 +819,7 @@
 
         for (let i = 1; i <= totalPages; i++) {
           if (myToken !== activeRenderToken) return;
-          loadingText.textContent = `ページを準備中... (${i}/${totalPages})`;
+          loadingText.textContent = "読み込み中...";
           const page = await pdfDoc.getPage(i);
           const unscaledVp = page.getViewport({ scale: 1.0 });
           const fitScale = availableWidth / unscaledVp.width;
@@ -801,16 +847,21 @@
         if (window.refreshAllLiquidGlass) {
           requestAnimationFrame(window.refreshAllLiquidGlass);
         }
-        viewport.scrollLeft = 0;
-        viewport.scrollTop = 0;
+        if (isVerticalScroll) {
+          viewport.scrollTop = 0;
+          viewport.scrollLeft = 0;
+        } else {
+          viewport.scrollTop = 0;
+          viewport.scrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+        }
 
         await renderHighResCanvasesInPlace(currentScale, myToken, 0);
       } catch (err) {
         console.error(err);
-        loadingText.textContent = "PDFの読み込みに失敗しました";
       } finally {
         if (myToken === activeRenderToken) {
           hideLoading();
+          syncPageIndicatorDisplay(true);
         }
       }
     }
@@ -830,7 +881,6 @@
       if (!pdfDoc || totalPages === 0) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      // Build order starting from priorityIdx outward
       const order = [];
       for (let i = 0; i < totalPages; i++) order.push(i);
       order.sort((a, b) => Math.abs(a - priorityIdx) - Math.abs(b - priorityIdx));
@@ -867,7 +917,10 @@
     }
 
     function updateCurrentPage() {
-      if (isPinching || isZoomingOrFinalizing || pageWrappers.length === 0) return;
+      if (isPinching || isZoomingOrFinalizing || pageWrappers.length === 0) {
+        syncPageIndicatorDisplay(false);
+        return;
+      }
       const vpRect = viewport.getBoundingClientRect();
       const centerX = vpRect.left + vpRect.width * 0.5;
       const centerY = vpRect.top + vpRect.height * 0.45;
@@ -885,10 +938,17 @@
         }
       }
       currentPage = bestIdx + 1;
-      pageCurrentEl.textContent = String(currentPage);
+      syncPageIndicatorDisplay(false);
     }
 
     viewport.addEventListener("scroll", updateCurrentPage, { passive: true });
+
+    setInterval(() => {
+      if (pdfDoc && totalPages > 0 && !isLoading) {
+        updateCurrentPage();
+        syncPageIndicatorDisplay(false);
+      }
+    }, 150);
 
     function jumpToPage(pageNum, smooth = true) {
       if (pageWrappers.length === 0) return;
@@ -904,12 +964,16 @@
         const nextTop = Math.max(0, viewport.scrollTop + (r.top - vpRect.top) - 82);
         viewport.scrollTo({ top: nextTop, behavior });
       } else {
-        const nextLeft = Math.max(0, viewport.scrollLeft + (r.left - vpRect.left) - 16);
+        const maxLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+        const nextLeft = Math.max(
+          0,
+          Math.min(maxLeft, viewport.scrollLeft + (r.right - vpRect.right) - 16)
+        );
         viewport.scrollTo({ left: nextLeft, behavior });
       }
 
       currentPage = targetPage;
-      pageCurrentEl.textContent = String(currentPage);
+      syncPageIndicatorDisplay(true);
     }
 
     // Page Jump Modal handlers
@@ -942,7 +1006,7 @@
       if (e.key === "Enter") submitJump();
     });
 
-    // Vertical / Horizontal Scroll Mode Toggle
+    // Vertical / Horizontal Scroll Mode Toggle (right-to-left: page 1 on right)
     scrollModeBtn.addEventListener("click", () => {
       if (!pdfDoc) return;
       const keepPage = currentPage;
@@ -951,6 +1015,7 @@
       scrollModeBtn.textContent = isVerticalScroll ? "縦" : "横";
       requestAnimationFrame(() => {
         jumpToPage(keepPage, false);
+        syncPageIndicatorDisplay(true);
       });
     });
 
@@ -970,12 +1035,16 @@
       let bestDist = Infinity;
       for (let i = 0; i < pageWrappers.length; i++) {
         const r = pageWrappers[i].getBoundingClientRect();
-        if (clientY >= r.top && clientY <= r.bottom) {
+        const inside = isVerticalScroll
+          ? (clientY >= r.top && clientY <= r.bottom)
+          : (clientX >= r.left && clientX <= r.right);
+        if (inside) {
           bestIdx = i;
           break;
         }
-        const midY = (r.top + r.bottom) * 0.5;
-        const d = Math.abs(midY - clientY);
+        const midCoord = isVerticalScroll ? (r.top + r.bottom) * 0.5 : (r.left + r.right) * 0.5;
+        const targetCoord = isVerticalScroll ? clientY : clientX;
+        const d = Math.abs(midCoord - targetCoord);
         if (d < bestDist) {
           bestDist = d;
           bestIdx = i;
@@ -1020,7 +1089,7 @@
       try {
         await renderHighResCanvasesInPlace(currentScale, myToken, targetIdx);
         currentPage = targetIdx + 1;
-        pageCurrentEl.textContent = String(currentPage);
+        syncPageIndicatorDisplay(true);
       } finally {
         isPinchRendering = false;
         if (pendingFinalRender) {
@@ -1031,13 +1100,13 @@
       }
     }
 
-    // Two-finger pinch zoom handlers
+    // Two-finger pinch zoom handlers (works in both vertical and horizontal mode)
     viewport.addEventListener("touchstart", (e) => {
       if (isLoading || pageWrappers.length === 0) return;
       if (e.touches.length === 2) {
         isPinching = true;
         isZoomingOrFinalizing = true;
-        activeRenderToken++; // cancel any background high-res render
+        activeRenderToken++;
         const t1 = e.touches[0];
         const t2 = e.touches[1];
         initialPinchDistance = Math.max(10, getTouchDistance(t1, t2));
@@ -1048,24 +1117,35 @@
     }, { passive: true });
 
     viewport.addEventListener("touchmove", (e) => {
-      if (!isPinching || e.touches.length !== 2) return;
-      e.preventDefault();
+      if (isLoading || pageWrappers.length === 0) return;
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        if (!isPinching) {
+          isPinching = true;
+          isZoomingOrFinalizing = true;
+          activeRenderToken++;
+          initialPinchDistance = Math.max(10, getTouchDistance(e.touches[0], e.touches[1]));
+          pinchStartScale = currentScale;
+          const midStart = getTouchMidpoint(e.touches[0], e.touches[1]);
+          captureAnchorAtPoint(midStart.x, midStart.y);
+        }
 
-      const t1 = e.touches[0];
-      const t2 = e.touches[1];
-      const dist = Math.max(10, getTouchDistance(t1, t2));
-      const mid = getTouchMidpoint(t1, t2);
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const dist = Math.max(10, getTouchDistance(t1, t2));
+        const mid = getTouchMidpoint(t1, t2);
 
-      const nextScale = Math.max(
-        MIN_SCALE,
-        Math.min(MAX_SCALE, pinchStartScale * (dist / initialPinchDistance))
-      );
+        const nextScale = Math.max(
+          MIN_SCALE,
+          Math.min(MAX_SCALE, pinchStartScale * (dist / initialPinchDistance))
+        );
 
-      if (Math.abs(nextScale - currentScale) > 0.001) {
-        currentScale = nextScale;
-        applyScaleToWrappers(currentScale);
+        if (Math.abs(nextScale - currentScale) > 0.001) {
+          currentScale = nextScale;
+          applyScaleToWrappers(currentScale);
+        }
+        alignAnchorToPoint(mid.x, mid.y);
       }
-      alignAnchorToPoint(mid.x, mid.y);
     }, { passive: false });
 
     function handleTouchEnd(e) {
