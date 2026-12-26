@@ -220,9 +220,10 @@
 
     #pdf-pages.horizontal {
       flex-direction: row-reverse;
-      align-items: flex-start;
+      align-items: center;
       min-height: 100%;
-      height: max-content;
+      height: 100%;
+      padding: calc(82px + env(safe-area-inset-top)) 24px calc(92px + env(safe-area-inset-bottom)) 24px;
     }
 
     .page-wrapper {
@@ -738,6 +739,9 @@
       totalPages = 0;
       currentPage = 1;
       currentScale = 1.0;
+      isVerticalScroll = true;
+      pagesContainer.classList.remove("horizontal");
+      scrollModeBtn.textContent = "縦";
       pageMetrics = [];
       pageWrappers = [];
       pageCanvases = [];
@@ -750,6 +754,9 @@
       bottomBar.classList.add("hidden");
       emptyState.classList.remove("hidden");
       hideLoading();
+      if (window.refreshAllLiquidGlass) {
+        requestAnimationFrame(window.refreshAllLiquidGlass);
+      }
     }
 
     cancelLoadingBtn.addEventListener("click", () => {
@@ -795,6 +802,57 @@
       fileInput.value = "";
     });
 
+    function computePageBaseSize(unscaledWidth, unscaledHeight) {
+      const availWidth = Math.max(240, viewport.clientWidth - 32);
+      const topPad = 82;
+      const bottomPad = 92;
+      const availHeight = Math.max(200, viewport.clientHeight - topPad - bottomPad);
+
+      if (isVerticalScroll) {
+        const fitScale = availWidth / unscaledWidth;
+        return {
+          fitScale,
+          baseWidth: unscaledWidth * fitScale,
+          baseHeight: unscaledHeight * fitScale
+        };
+      } else {
+        const horizAvailWidth = Math.max(240, viewport.clientWidth - 48);
+        const horizAvailHeight = Math.max(180, viewport.clientHeight - topPad - bottomPad);
+        const fitScale = Math.min(horizAvailWidth / unscaledWidth, horizAvailHeight / unscaledHeight);
+        return {
+          fitScale,
+          baseWidth: unscaledWidth * fitScale,
+          baseHeight: unscaledHeight * fitScale
+        };
+      }
+    }
+
+    function recalculatePageLayouts(keepPage = currentPage) {
+      if (!pdfDoc || pageMetrics.length === 0) return;
+      for (let i = 0; i < pageMetrics.length; i++) {
+        const prev = pageMetrics[i];
+        const unscaledW = prev.baseWidth / prev.fitScale;
+        const unscaledH = prev.baseHeight / prev.fitScale;
+        const next = computePageBaseSize(unscaledW, unscaledH);
+        pageMetrics[i] = next;
+      }
+      applyScaleToWrappers(currentScale);
+      requestAnimationFrame(() => {
+        jumpToPage(keepPage, false);
+        syncPageIndicatorDisplay(true);
+      });
+    }
+
+    window.addEventListener("resize", () => {
+      if (pdfDoc && totalPages > 0) {
+        clearTimeout(window.__pdfLayoutResizeTimer);
+        window.__pdfLayoutResizeTimer = setTimeout(() => {
+          recalculatePageLayouts(currentPage);
+          renderHighResCanvasesInPlace(currentScale, ++activeRenderToken, currentPage - 1);
+        }, 120);
+      }
+    });
+
     async function loadPdf(arrayBuffer) {
       const myToken = ++activeRenderToken;
       showLoading();
@@ -815,16 +873,15 @@
         pageWrappers = [];
         pageCanvases = [];
 
-        const availableWidth = Math.max(240, viewport.clientWidth - 32);
-
         for (let i = 1; i <= totalPages; i++) {
           if (myToken !== activeRenderToken) return;
           loadingText.textContent = "読み込み中...";
           const page = await pdfDoc.getPage(i);
           const unscaledVp = page.getViewport({ scale: 1.0 });
-          const fitScale = availableWidth / unscaledVp.width;
-          const baseWidth = unscaledVp.width * fitScale;
-          const baseHeight = unscaledVp.height * fitScale;
+          const { fitScale, baseWidth, baseHeight } = computePageBaseSize(
+            unscaledVp.width,
+            unscaledVp.height
+          );
 
           pageMetrics.push({ baseWidth, baseHeight, fitScale });
 
@@ -847,13 +904,9 @@
         if (window.refreshAllLiquidGlass) {
           requestAnimationFrame(window.refreshAllLiquidGlass);
         }
-        if (isVerticalScroll) {
-          viewport.scrollTop = 0;
-          viewport.scrollLeft = 0;
-        } else {
-          viewport.scrollTop = 0;
-          viewport.scrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-        }
+        requestAnimationFrame(() => {
+          centerPageInViewport(0, false);
+        });
 
         await renderHighResCanvasesInPlace(currentScale, myToken, 0);
       } catch (err) {
@@ -942,36 +995,41 @@
     }
 
     viewport.addEventListener("scroll", updateCurrentPage, { passive: true });
-
     setInterval(() => {
-      if (pdfDoc && totalPages > 0 && !isLoading) {
+      if (pdfDoc && totalPages > 0) {
         updateCurrentPage();
         syncPageIndicatorDisplay(false);
       }
-    }, 150);
+    }, 300);
 
-    function jumpToPage(pageNum, smooth = true) {
-      if (pageWrappers.length === 0) return;
-      const targetPage = Math.max(1, Math.min(totalPages, Math.floor(pageNum)));
-      const wrapper = pageWrappers[targetPage - 1];
+    function centerPageInViewport(pageIdx, smooth = false) {
+      const wrapper = pageWrappers[pageIdx];
       if (!wrapper) return;
-
       const vpRect = viewport.getBoundingClientRect();
       const r = wrapper.getBoundingClientRect();
       const behavior = smooth ? "smooth" : "auto";
 
-      if (isVerticalScroll) {
-        const nextTop = Math.max(0, viewport.scrollTop + (r.top - vpRect.top) - 82);
-        viewport.scrollTo({ top: nextTop, behavior });
-      } else {
-        const maxLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-        const nextLeft = Math.max(
-          0,
-          Math.min(maxLeft, viewport.scrollLeft + (r.right - vpRect.right) - 16)
-        );
-        viewport.scrollTo({ left: nextLeft, behavior });
-      }
+      const pageCenterX = r.left + r.width * 0.5;
+      const vpCenterX = vpRect.left + vpRect.width * 0.5;
+      const maxLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const nextLeft = Math.max(0, Math.min(maxLeft, viewport.scrollLeft + (pageCenterX - vpCenterX)));
 
+      const pageCenterY = r.top + r.height * 0.5;
+      const vpCenterY = vpRect.top + vpRect.height * 0.5;
+      const maxTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      const nextTop = Math.max(0, Math.min(maxTop, viewport.scrollTop + (pageCenterY - vpCenterY)));
+
+      viewport.scrollTo({ top: nextTop, left: nextLeft, behavior });
+    }
+
+    function jumpToPage(pageNum, smooth = true) {
+      if (pageWrappers.length === 0) return;
+      const targetPage = Math.max(1, Math.min(totalPages, Math.floor(pageNum)));
+      const idx = targetPage - 1;
+      const wrapper = pageWrappers[idx];
+      if (!wrapper) return;
+
+      centerPageInViewport(idx, smooth);
       currentPage = targetPage;
       syncPageIndicatorDisplay(true);
     }
@@ -1013,10 +1071,7 @@
       isVerticalScroll = !isVerticalScroll;
       pagesContainer.classList.toggle("horizontal", !isVerticalScroll);
       scrollModeBtn.textContent = isVerticalScroll ? "縦" : "横";
-      requestAnimationFrame(() => {
-        jumpToPage(keepPage, false);
-        syncPageIndicatorDisplay(true);
-      });
+      recalculatePageLayouts(keepPage);
     });
 
     function getTouchDistance(t1, t2) {
@@ -1176,7 +1231,18 @@
 
     zoomInBtn.addEventListener("click", () => zoomByButton(currentScale * 1.25));
     zoomOutBtn.addEventListener("click", () => zoomByButton(currentScale / 1.25));
-    zoomResetBtn.addEventListener("click", () => zoomByButton(1.0));
+    zoomResetBtn.addEventListener("click", () => {
+      if (!pdfDoc || pageWrappers.length === 0) return;
+      const keepIdx = Math.max(0, Math.min(pageWrappers.length - 1, currentPage - 1));
+      currentScale = 1.0;
+      applyScaleToWrappers(1.0);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          centerPageInViewport(keepIdx, false);
+        });
+      });
+      finalizeZoomRender();
+    });
   </script>
 </body>
 </html>
