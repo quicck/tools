@@ -703,6 +703,7 @@
 
     let activeRenderToken = 0;
     let isLoading = false;
+    let pageSyncRafId = null;
 
     // Tap detection state for toggling top/bottom bars
     let tapStartX = 0;
@@ -1010,7 +1011,7 @@
     }
 
     function updateCurrentPage() {
-      if (isPinching || isZoomingOrFinalizing || pageWrappers.length === 0) {
+      if (isPinching || pageWrappers.length === 0) {
         syncPageIndicatorDisplay(false);
         return;
       }
@@ -1034,21 +1035,21 @@
       syncPageIndicatorDisplay(false);
     }
 
-    viewport.addEventListener("scroll", updateCurrentPage, { passive: true });
+    function schedulePageSync() {
+      if (pageSyncRafId !== null) return;
+      pageSyncRafId = requestAnimationFrame(() => {
+        pageSyncRafId = null;
+        updateCurrentPage();
+      });
+    }
+
+    viewport.addEventListener("scroll", schedulePageSync, { passive: true });
     setInterval(() => {
       if (pdfDoc && totalPages > 0) {
         updateCurrentPage();
         syncPageIndicatorDisplay(false);
       }
-    }, 300);
-
-    function centerPageInViewport(pageIdx, smooth = false) {
-      const wrapper = pageWrappers[pageIdx];
-      if (!wrapper) return;
-      const vpRect = viewport.getBoundingClientRect();
-      const r = wrapper.getBoundingClientRect();
-      const behavior = smooth ? "smooth" : "auto";
-
+    }, 150);
       const pageCenterX = r.left + r.width * 0.5;
       const vpCenterX = vpRect.left + vpRect.width * 0.5;
       const maxLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
@@ -1167,9 +1168,7 @@
 
       viewport.scrollLeft = Math.max(0, Math.min(maxLeft, viewport.scrollLeft + deltaX));
       viewport.scrollTop = Math.max(0, Math.min(maxTop, viewport.scrollTop + deltaY));
-    }
-
-    async function finalizeZoomRender() {
+    function finalizeZoomRender() {
       if (isPinchRendering) {
         pendingFinalRender = true;
         return;
@@ -1183,7 +1182,7 @@
 
       try {
         await renderHighResCanvasesInPlace(currentScale, myToken, targetIdx);
-        currentPage = targetIdx + 1;
+        updateCurrentPage();
         syncPageIndicatorDisplay(true);
       } finally {
         isPinchRendering = false;
@@ -1191,6 +1190,8 @@
           finalizeZoomRender();
         } else {
           isZoomingOrFinalizing = false;
+          updateCurrentPage();
+          syncPageIndicatorDisplay(true);
         }
       }
     }
