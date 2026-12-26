@@ -709,6 +709,7 @@
     let tapStartY = 0;
     let tapMoved = false;
     let tapMultiTouch = false;
+    let lastToggleTime = 0;
 
     function setBarsVisible(visible) {
       barsVisible = visible;
@@ -721,6 +722,9 @@
 
     function toggleBarsVisibility() {
       if (!pdfDoc || totalPages === 0 || isLoading) return;
+      const now = Date.now();
+      if (now - lastToggleTime < 220) return;
+      lastToggleTime = now;
       setBarsVisible(!barsVisible);
     }
 
@@ -1220,7 +1224,7 @@
       if (e.touches.length === 1 && !tapMultiTouch && !isPinching) {
         const dx = Math.abs(e.touches[0].clientX - tapStartX);
         const dy = Math.abs(e.touches[0].clientY - tapStartY);
-        if (dx > 8 || dy > 8) {
+        if (dx > 18 || dy > 18) {
           tapMoved = true;
         }
       }
@@ -1291,9 +1295,9 @@
       mouseDownY = e.clientY;
     });
     viewport.addEventListener("click", (e) => {
-      if (e.detail === 0) return; // keyboard/synthetic click
+      if (e.target.closest("button, input, a, .top-bar, .bottom-bar, .jump-box, .loading-box")) return;
       const dist = Math.hypot(e.clientX - mouseDownX, e.clientY - mouseDownY);
-      if (dist <= 6) {
+      if (dist <= 16) {
         toggleBarsVisibility();
       }
     });
